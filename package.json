@@ -1,0 +1,35 @@
+{
+  "name": "atomic-space",
+  "productName": "Atomic Space",
+  "version": "0.1.0",
+  "description": "App personal para ver qué ocupa el disco y hacer hueco, en Windows y Android",
+  "author": "bc-builds",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node montar.mjs",
+    "start": "node montar.mjs && electron .",
+    "demo": "node montar.mjs && electron . --demo",
+    "tipos": "tsc --noEmit",
+    "test": "node montar.mjs --test && node --test dist-test/motor.test.js",
+    "dist": "node montar.mjs && electron-builder --win"
+  },
+  "build": {
+    "appId": "app.atomicspace",
+    "files": ["dist/**"],
+    "directories": { "output": "salida" },
+    "win": { "target": ["nsis"], "icon": "ui/icono.png" },
+    "nsis": { "artifactName": "Atomic-Space-Instalador-${version}.exe" },
+    "publish": { "provider": "github", "owner": "bc-builds", "repo": "atomic-space" }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
