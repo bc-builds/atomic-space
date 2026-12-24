@@ -41,7 +41,8 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.1.${{ github.run_number }}" (Get-ChildItem salida/*.exe, salida/*.exe.blockmap, salida/latest.yml).FullName --target $env:GITHUB_SHA --title "Atomic Space 0.1.${{ github.run_number }}" --notes "Windows: el .exe. Android: el .apk."
+        run: |
+          gh release create "v0.1.${{ github.run_number }}" (Get-ChildItem salida/*.exe, salida/*.exe.blockmap, salida/latest.yml).FullName --target $env:GITHUB_SHA --title "Atomic Space 0.1.${{ github.run_number }}" --notes "Windows: el .exe. Android: el .apk."
 
   # va después para que el APK cuelgue de la misma versión que el instalador
   apk:
