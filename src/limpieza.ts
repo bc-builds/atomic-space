@@ -6,7 +6,7 @@ import type { Hecho, Limpieza } from './tipos';
 
 const DIA = 86_400_000;
 export interface Grupo { id: string; nombre: string; que: string; marcado: boolean; aviso?: string; dias?: number;
-  sitios: { base: string | undefined; rutas: string[]; proceso?: string; programa?: string }[] } // rutas: con * por carpeta
+  sitios: { base: string | undefined; rutas: string[]; proceso?: string; solo?: string; programa?: string }[] } // rutas: con * por carpeta
 
 const CHROMIUM = ['Cache', 'Code Cache', 'GPUCache'];
 const perfiles = (r: string) => CHROMIUM.map(c => `${r}/*/${c}`);
@@ -82,6 +82,7 @@ async function piezas(g: Grupo, ahora: number) {
   const salida: { ruta: string; bytes: number; n: number; proceso?: string; programa?: string }[] = [], vistas = new Set<string>();
   for (const s of g.sitios) if (s.base) for (const r of s.rutas) for (const carpeta of await expandir(s.base, r)) {
     for (const h of await readdir(carpeta).catch(() => [])) {
+      if (s.solo && !h.startsWith(s.solo)) continue;
       const ruta = join(carpeta, h);
       if (vistas.has(ruta)) continue;
       vistas.add(ruta);

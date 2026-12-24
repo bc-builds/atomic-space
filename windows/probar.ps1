@@ -43,11 +43,6 @@ Esperar 'Abrir abre la app' 60 { Ventana }
 Start-Sleep 4; Captura '4-app'
 Cerrar; Esperar 'al cerrar la ventana se cierra' 30 { -not (Get-Process 'Atomic Space' -ErrorAction SilentlyContinue) }
 
-$env:ATOMIC_SPACE_VERSIONES = ''
-Start-Process $exe '--remote-debugging-port=9222'
-Usar 'entera'; Start-Sleep 2; Captura '5-analizado'
-Cerrar; Esperar 'se cierra' 30 { -not (Get-Process 'Atomic Space' -ErrorAction SilentlyContinue) }
-
 # --- versión nueva, desde una lista de mentira. El instalador vacía resources\: la marca desaparece cuando ha pasado
 $falsa = New-Item -ItemType Directory -Force "$env:TEMP\falsa"; Copy-Item $Instalador "$falsa\nuevo.exe"
 $suma = (Get-FileHash "$falsa\nuevo.exe" -Algorithm SHA256).Hash.ToLower()
@@ -80,6 +75,13 @@ try {
   Stop-Process $web -ErrorAction SilentlyContinue; $env:ATOMIC_SPACE_VERSIONES = ''
   if (Test-Path "$datos\registro.txt") { '--- registro'; Get-Content "$datos\registro.txt" }
 }
+
+# --- usarla entera; va al final porque analizar C: tarda minutos en el disco de GitHub
+$env:ATOMIC_SPACE_VERSIONES = ''
+Start-Process $exe '--remote-debugging-port=9222'
+Usar 'entera'; Start-Sleep 2; Captura '5-analizado'
+Cerrar; Esperar 'se cierra' 30 { -not (Get-Process 'Atomic Space' -ErrorAction SilentlyContinue) }
+
 Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
 Esperar 'se desinstala' 60 { -not (Test-Path $exe) }
 Esperar 'no deja restos' 30 { -not (Test-Path $datos) -and -not (Test-Path $menu) }

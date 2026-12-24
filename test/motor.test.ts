@@ -133,3 +133,11 @@ test('versiones: baja, comprueba la suma y no acepta otra cosa', async t => {
   assert.equal(b.a.lista, '0.2'); assert.match(await b.a.buscar(), /ya está bajada/);
   await assert.rejects(new Actualizador('0.1', casa, async () => { throw Error('sin red'); }, () => {}).buscar(), /conexión/);
 });
+
+test('papelera: cuenta lo borrado, no los apuntes de Windows', async t => {
+  const { casa } = sitio(t), yo = join(casa, 'bin', 'S-1');
+  mkdirSync(yo, { recursive: true });
+  for (const [n, b] of [['desktop.ini', 129], ['$IAB.zip', 90], ['$RAB.zip', 5000]] as const) writeFileSync(join(yo, n), Buffer.alloc(b));
+  const [p] = await medirGrupos([{ id: 'papelera', nombre: '', que: '', marcado: false, sitios: [{ base: join(casa, 'bin'), rutas: ['*'], solo: '$R' }] }]);
+  assert.deepEqual([p.n, p.bytes], [1, 5000]);
+});

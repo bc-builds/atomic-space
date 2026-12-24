@@ -16,7 +16,7 @@ async function papelera() {
   const a = motor.analisis;
   if (!a || !datos.zonas.win) return;
   const g: Grupo = { id: 'papelera', nombre: 'Papelera', que: 'Lo que ya borraste. Al vaciarla no hay vuelta atrás.', marcado: false, aviso: 'No se puede deshacer',
-    sitios: [{ base: join(parse(a.raiz).root, '$Recycle.Bin'), rutas: ['*'] }] };
+    sitios: [{ base: join(parse(a.raiz).root, '$Recycle.Bin'), rutas: ['*'], solo: '$R' }] }; // lo borrado es $R…; el resto ($I…, desktop.ini) son apuntes de Windows
   const [p] = await medirGrupos([g]);
   a.limpieza = [...a.limpieza.filter(l => l.id !== 'papelera'), p] as Limpieza[];
 }

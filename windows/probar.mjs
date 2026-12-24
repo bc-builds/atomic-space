@@ -46,7 +46,7 @@ if (process.argv[2] === 'entera') {
   debe((await pedir('borrar', { rutas: [b] })).n === 1 && !existsSync(b) && existsSync(a), 'manda la copia a la papelera');
   const p = (await pedir('estado')).analisis.limpieza.find(x => x.id === 'papelera');
   debe(p.bytes >= 5e6, 'la papelera la tiene');
-  const v = await pedir('vaciar');
+  const v = await pedir('vaciar'); console.log('vaciar:', JSON.stringify(v));
   debe(v.bytes >= 5e6 && !v.fallos.length, 'vacía la papelera');
   await js('location.reload()'); await espera(3000);
 }
