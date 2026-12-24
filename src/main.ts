@@ -26,7 +26,7 @@ class Enlace {
       if (app.isPackaged) fijas.push(process.execPath);
       const p = this.p = utilityProcess.fork(join(__dirname, 'proceso.js'),
         [JSON.stringify({ zonas: { win, casa, windir: process.env.SystemRoot ?? 'C:\\Windows', fijas }, descargas: fija('downloads') })],
-        { serviceName: 'Atomic Space: motor', env: { ...process.env, UV_THREADPOOL_SIZE: '16' } });
+        { serviceName: 'Atomic Space: motor', env: { ...process.env, UV_THREADPOOL_SIZE: '64' } });
       p.on('message', m => {
         if (m.avance) { ventana?.webContents.send('avance', m.avance); return; }
         const e = this.espera.get(m.n);

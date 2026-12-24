@@ -9,7 +9,7 @@ import type { Seguro } from './seguro';
 import type { Analisis, Archivo, Avance, Carpeta, Copias, Hecho, Hijo, Tipo } from './tipos';
 import { TIPOS } from './tipos';
 
-const POR_TIPO = 200, MINIMO_LISTA = 1024 * 1024, HIJOS = 60, PUNTA = 65536;
+const POR_TIPO = 200, MINIMO_LISTA = 1024 * 1024, HIJOS = 60, A_LA_VEZ = 64, PUNTA = 65536;
 class Cancelado extends Error {}
 
 /** Los N mayores sin guardar todos */
@@ -43,14 +43,11 @@ export class Motor {
       const tipos = ceros(), carpetas = new Map<string, number>(), candidatos: Archivo[] = [];
       const topes = Object.fromEntries(TIPOS.map(t => [t, new Tope(POR_TIPO)])) as Record<Tipo, Tope>;
       const bajados = new Tope(POR_TIPO), descargas = this.seguro.norma(this.descargas);
-      let n = 0, bytes = 0, sinLeer = 0, ultimo = 0, respiro = Date.now();
+      let n = 0, bytes = 0, sinLeer = 0, ultimo = 0;
       const cola: { ruta: string; programas: boolean; interno: boolean; bajada: boolean }[] = [{ ruta: raiz, programas: false, interno: false, bajada: false }];
       const propio = new Map<string, number>();
 
-      while (cola.length) {
-        const c = cola.pop()!;
-        // en Windows listar no suelta el hilo: se para un momento para poder oír «Parar»
-        if (Date.now() - respiro > 50) { await new Promise(si => setImmediate(si)); respiro = Date.now(); }
+      const una = async (c: typeof cola[number]) => {
         sigue();
         let suma = 0;
         for (const h of await listar(c.ruta).catch(() => { sinLeer++; return []; })) {
@@ -72,7 +69,16 @@ export class Motor {
         }
         propio.set(c.ruta, suma); bytes += suma;
         if (Date.now() - ultimo > 150) { ultimo = Date.now(); this.avisar({ fase: 'analizar', n, bytes, donde: c.ruta, tipos }); }
-      }
+      };
+      await new Promise<void>((si, no) => {
+        let vivas = 0, roto = false;
+        const tirar = () => {
+          if (roto) return;
+          if (!cola.length && !vivas) { si(); return; }
+          while (cola.length && vivas < A_LA_VEZ) { vivas++; una(cola.pop()!).then(() => { vivas--; tirar(); }, e => { roto = true; no(e); }); }
+        };
+        tirar();
+      });
 
       // cada carpeta suma en todas las de encima
       for (const [r, b] of propio) for (let x = r; ; x = dirname(x)) { carpetas.set(x, (carpetas.get(x) ?? 0) + b); if (x === raiz || x === dirname(x)) break; }

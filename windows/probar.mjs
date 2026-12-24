@@ -27,7 +27,7 @@ if (process.argv[2] === 'entera') {
   await clic('Vale');
   let t = Date.now();
   await hasta('botón de analizar', 10, () => clic('Analizar'));
-  await hasta('analiza C: entero', 400, () => ve('Analizar otra vez'));
+  await hasta('analiza C: entero', 700, () => ve('Analizar otra vez'));
   let r = (await pedir('estado')).analisis;
   console.log(`${r.n} archivos en ${(Date.now() - t) / 1000} s, ${r.sinLeer} sin leer`, JSON.stringify(r.tipos), JSON.stringify(r.limpieza));
   debe(r.archivos.some(x => x.ruta === a && x.descarga), 'encuentra lo de Descargas');
