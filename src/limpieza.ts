@@ -1,6 +1,7 @@
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
+import { fechaDe, listar } from './listar';
 import type { Hecho, Limpieza } from './tipos';
 
 const DIA = 86_400_000;
@@ -58,10 +59,15 @@ export async function expandir(base: string, ruta: string): Promise<string[]> {
 async function medir(ruta: string): Promise<{ bytes: number; n: number; fecha: number }> {
   const s = await lstat(ruta).catch(() => null);
   if (!s) return { bytes: 0, n: 0, fecha: 0 };
-  const r = { bytes: s.isFile() ? s.size : 0, n: s.isFile() ? 1 : 0, fecha: Math.max(s.mtimeMs, s.birthtimeMs) };
-  if (s.isDirectory()) for (const h of await readdir(ruta).catch(() => [])) {
-    const m = await medir(join(ruta, h));
-    r.bytes += m.bytes; r.n += m.n; r.fecha = Math.max(r.fecha, m.fecha);
+  const r = { bytes: s.isFile() ? s.size : 0, n: s.isFile() ? 1 : 0, fecha: fechaDe(s) };
+  const cola = s.isDirectory() ? [ruta] : [];
+  while (cola.length) {
+    const c = cola.pop()!;
+    for (const h of await listar(c).catch(() => [])) {
+      r.fecha = Math.max(r.fecha, h.fecha);
+      if (h.clase === 'carpeta') cola.push(join(c, h.nombre));
+      else if (h.clase === 'archivo') { r.bytes += h.bytes; r.n++; }
+    }
   }
   return r;
 }

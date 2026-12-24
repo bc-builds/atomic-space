@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, open, readdir } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { ceros, tipoDe } from './clases';
+import { fechaDe, listar, mismaFecha } from './listar';
 import { limpiarGrupos, medirGrupos, type Grupo } from './limpieza';
 import type { Seguro } from './seguro';
 import type { Analisis, Archivo, Avance, Carpeta, Copias, Hecho, Hijo, Tipo } from './tipos';
 import { TIPOS } from './tipos';
 
-const POR_TIPO = 200, MINIMO_COPIA = 1024 * 1024, MINIMO_LISTA = 1024 * 1024, HIJOS = 60, A_LA_VEZ = 24, PUNTA = 65536;
+const POR_TIPO = 200, MINIMO_LISTA = 1024 * 1024, HIJOS = 60, PUNTA = 65536;
 class Cancelado extends Error {}
 
 /** Los N mayores sin guardar todos */
@@ -42,48 +43,36 @@ export class Motor {
       const tipos = ceros(), carpetas = new Map<string, number>(), candidatos: Archivo[] = [];
       const topes = Object.fromEntries(TIPOS.map(t => [t, new Tope(POR_TIPO)])) as Record<Tipo, Tope>;
       const bajados = new Tope(POR_TIPO), descargas = this.seguro.norma(this.descargas);
-      let n = 0, bytes = 0, sinLeer = 0, ultimo = 0;
+      let n = 0, bytes = 0, sinLeer = 0, ultimo = 0, respiro = Date.now();
       const cola: { ruta: string; programas: boolean; interno: boolean; bajada: boolean }[] = [{ ruta: raiz, programas: false, interno: false, bajada: false }];
       const propio = new Map<string, number>();
 
-      const una = async () => {
+      while (cola.length) {
         const c = cola.pop()!;
+        // en Windows listar no suelta el hilo: se para un momento para poder oír «Parar»
+        if (Date.now() - respiro > 50) { await new Promise(si => setImmediate(si)); respiro = Date.now(); }
         sigue();
-        const hijos = await readdir(c.ruta, { withFileTypes: true }).catch(() => { sinLeer++; return []; });
         let suma = 0;
-        for (const h of hijos) {
-          const ruta = join(c.ruta, h.name);
-          if (h.isSymbolicLink()) continue; // enlaces y uniones: contarían dos veces lo mismo
-          if (h.isDirectory()) {
+        for (const h of await listar(c.ruta).catch(() => { sinLeer++; return []; })) {
+          const ruta = join(c.ruta, h.nombre);
+          if (h.clase === 'enlace' || h.nube) continue; // los enlaces contarían dos veces lo mismo
+          if (h.clase === 'carpeta') {
             const zona = c.programas ? 'programas' : this.seguro.zona(ruta);
             if (zona === 'sistema') continue;
-            cola.push({ ruta, programas: zona === 'programas', interno: c.interno || this.seguro.interno(h.name), bajada: c.bajada || this.seguro.norma(ruta) === descargas });
-          } else if (h.isFile()) {
-            const s = await lstat(ruta).catch(() => null);
-            if (!s) continue;
-            // OneDrive: está en la nube, aquí no ocupa. Y abrirlo lo bajaría
-            if (s.blocks === 0 && s.size > 4096) continue;
-            const tipo: Tipo = c.programas ? 'apps' : tipoDe(h.name);
-            tipos[tipo].bytes += s.size; tipos[tipo].n++; suma += s.size; n++;
-            if (c.programas || c.interno || s.size < MINIMO_LISTA || this.seguro.pega(ruta)) continue;
-            const a: Archivo = { ruta, nombre: h.name, bytes: s.size, fecha: Math.max(s.mtimeMs, s.birthtimeMs), tipo, descarga: c.bajada };
-            topes[tipo].meter(a);
-            if (c.bajada) bajados.meter(a);
-            if (s.size >= MINIMO_COPIA) candidatos.push(a);
+            cola.push({ ruta, programas: zona === 'programas', interno: c.interno || this.seguro.interno(h.nombre), bajada: c.bajada || this.seguro.norma(ruta) === descargas });
+            continue;
           }
+          const tipo: Tipo = c.programas ? 'apps' : tipoDe(h.nombre);
+          tipos[tipo].bytes += h.bytes; tipos[tipo].n++; suma += h.bytes; n++;
+          if (c.programas || c.interno || h.bytes < MINIMO_LISTA || this.seguro.pega(ruta)) continue;
+          const a: Archivo = { ruta, nombre: h.nombre, bytes: h.bytes, fecha: h.fecha, tipo, descarga: c.bajada };
+          topes[tipo].meter(a);
+          if (c.bajada) bajados.meter(a);
+          candidatos.push(a);
         }
         propio.set(c.ruta, suma); bytes += suma;
         if (Date.now() - ultimo > 150) { ultimo = Date.now(); this.avisar({ fase: 'analizar', n, bytes, donde: c.ruta, tipos }); }
-      };
-      await new Promise<void>((si, no) => {
-        let vivos = 0, roto = false;
-        const tirar = () => {
-          if (roto) return;
-          if (!cola.length && !vivos) return si();
-          while (cola.length && vivos < A_LA_VEZ) { vivos++; una().then(() => { vivos--; tirar(); }, e => { roto = true; no(e); }); }
-        };
-        tirar();
-      });
+      }
 
       // cada carpeta suma en todas las de encima
       for (const [r, b] of propio) for (let x = r; ; x = dirname(x)) { carpetas.set(x, (carpetas.get(x) ?? 0) + b); if (x === raiz || x === dirname(x)) break; }
@@ -136,14 +125,9 @@ export class Motor {
   async carpeta(ruta: string): Promise<Carpeta> {
     if (!this.analisis || !this.carpetas.has(ruta)) throw Error('Esa carpeta no está en el análisis.');
     const hijos: Hijo[] = [];
-    for (const h of await readdir(ruta, { withFileTypes: true }).catch(() => [])) {
-      if (h.isSymbolicLink()) continue;
-      const r = join(ruta, h.name);
-      let bytes = 0;
-      if (h.isDirectory()) { if (!this.carpetas.has(r)) continue; bytes = this.carpetas.get(r)!; }
-      else if (h.isFile()) { const s = await lstat(r).catch(() => null); if (!s || (s.blocks === 0 && s.size > 4096)) continue; bytes = s.size; }
-      else continue;
-      if (bytes) hijos.push({ ruta: r, nombre: h.name, bytes, dir: h.isDirectory(), fijo: this.seguro.pega(r) });
+    for (const h of await listar(ruta).catch(() => [])) {
+      const r = join(ruta, h.nombre), dir = h.clase === 'carpeta', bytes = dir ? this.carpetas.get(r) ?? 0 : h.nube ? 0 : h.bytes;
+      if (bytes && h.clase !== 'enlace') hijos.push({ ruta: r, nombre: h.nombre, bytes, dir, fijo: this.seguro.pega(r) });
     }
     hijos.sort((a, b) => b.bytes - a.bytes);
     return { ruta, padre: ruta === this.analisis.raiz ? null : dirname(ruta), bytes: this.carpetas.get(ruta)!, fijo: this.seguro.pega(ruta), hijos: hijos.slice(0, HIJOS), mas: Math.max(0, hijos.length - HIJOS) };
@@ -175,11 +159,11 @@ export class Motor {
       if (s.isSymbolicLink()) { no('Es un enlace'); continue; }
       const c = conocidos.get(ruta);
       if (s.isDirectory() ? !this.carpetas.has(ruta) : !this.carpetas.has(dirname(ruta))) { no('No está en el análisis'); continue; }
-      if (c && (c.bytes !== s.size || c.fecha !== Math.max(s.mtimeMs, s.birthtimeMs))) { no('Ha cambiado: analiza otra vez'); continue; }
+      if (c && (c.bytes !== s.size || !mismaFecha(c.fecha, fechaDe(s)))) { no('Ha cambiado: analiza otra vez'); continue; }
       const g = !s.isDirectory() && a?.repetidos?.find(x => x.copias.some(y => y.ruta === ruta));
       if (g) {
         let queda = false;
-        for (const x of g.copias) if (!encima(x.ruta)) { const t = await lstat(x.ruta).catch(() => null); if (t && t.size === x.bytes && Math.max(t.mtimeMs, t.birthtimeMs) === x.fecha) queda = true; }
+        for (const x of g.copias) if (!encima(x.ruta)) { const t = await lstat(x.ruta).catch(() => null); if (t && t.size === x.bytes && mismaFecha(fechaDe(t), x.fecha)) queda = true; }
         if (!queda) { no('Es la última copia que queda'); continue; }
       }
       vale.push({ ruta, bytes: s.isDirectory() ? this.carpetas.get(ruta)! : s.size });
