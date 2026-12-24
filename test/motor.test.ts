@@ -71,7 +71,7 @@ test('no borra lo que ha cambiado, lo que no se ha analizado ni lo de fuera', as
   const { casa, poner, motor } = sitio(t);
   const f = poner('a/x.zip', lleno(2 * MB, 'b'));
   await motor.analizar('/', casa);
-  poner('a/x.zip', lleno(2 * MB, 'c'), new Date());
+  poner('a/x.zip', lleno(2 * MB, 'c'), new Date(Date.now() + 5000));
   assert.match((await motor.comprobar([f])).fallos[0].porque, /cambiado/);
   const nueva = poner('nueva/y.zip', 'y');
   for (const r of [nueva, '/etc/passwd', casa, join(casa, 'Descargas'), homedir(), '/']) assert.equal((await motor.comprobar([r])).vale.length, 0, r);

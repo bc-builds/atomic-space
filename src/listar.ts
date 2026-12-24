@@ -43,4 +43,4 @@ export async function listar(ruta: string): Promise<Entrada[]> {
 }
 export const fechaDe = (s: { mtimeMs: number; birthtimeMs: number }) => Math.max(s.mtimeMs, s.birthtimeMs);
 /** Las dos maneras de leer la fecha redondean distinto en la última cifra */
-export const mismaFecha = (a: number, b: number) => Math.abs(a - b) < 2;
+export const mismaFecha = (a: number, b: number) => Math.abs(a - b) < .01;
