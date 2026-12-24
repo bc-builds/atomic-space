@@ -2,7 +2,8 @@ node_modules/
 dist/
 dist-test/
 salida/
-vieja/
+arte-bmp/
+capturas/
 android/.gradle/
 android/.kotlin/
 android/build/

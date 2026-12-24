@@ -22,11 +22,20 @@ analiza sale de tu equipo (solo mira en GitHub si hay versión nueva).
 
 ## Usarla
 
+**Windows:** baja `Atomic-Space-Instalador-….exe` de [Releases](https://github.com/bc-builds/atomic-space/releases/latest) y ábrelo.
+Es solo para tu usuario y no pide permisos de administrador.
+
+**Android:** baja el `.apk` de la misma página.
+
+**Se actualiza sola:** mira cada hora si hay versión nueva, la baja y comprueba que es la publicada. En Windows se pone al cerrar
+la app o con «Actualizar ahora». En Android, tocando «Actualizar ahora». Abajo en Inicio está «Buscar actualización».
+Si algo falla, el porqué está en `%LOCALAPPDATA%\Atomic Space\registro.txt`.
+
 **Windows desde el código:** con [Node.js](https://nodejs.org) 22 o más nuevo, doble clic en `iniciar.bat`.
 
     npm run demo     datos inventados, sin tocar ningún disco
     npm test         pruebas
-    npm run dist     crea el instalador en salida/ (en Windows)
+    npm run dist     deja la app montada en salida/win-unpacked
 
 **Android** (11 o más nuevo; JDK 17 o más nuevo y SDK de Android para compilar):
 
@@ -36,6 +45,9 @@ analiza sale de tu equipo (solo mira en GitHub si hay versión nueva).
 Pide «acceso a todos los archivos» para analizar y, si quieres ver las apps, «acceso al uso».
 
 ## Cómo está hecha
+
+El instalador es `windows/instalador.iss` (Inno Setup) y sus pantallas salen de `windows/arte/generar.js`. `windows/probar.ps1`
+lo instala, usa la app, la actualiza y la desinstala en un Windows de GitHub antes de publicar nada.
 
 La interfaz (`ui/`) es la misma en los dos sitios. En el ordenador le contesta `src/` (Electron) y en el móvil `Motor.kt`; las dos
 hablan con las formas de `src/tipos.ts`. `ui/base.css` es el estilo de Atomic Elo y no se toca aquí.

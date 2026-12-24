@@ -23,7 +23,7 @@ export interface Analisis {
 }
 export interface Avance { fase: 'analizar' | 'repetidos' | 'borrar'; n: number; bytes: number; donde: string; p?: number; tipos?: Record<Tipo, Suma> }
 export interface Estado {
-  plataforma: 'pc' | 'android'; demo: boolean; version: string; novedad: string;
+  plataforma: 'pc' | 'android'; demo: boolean; version: string; novedad: string;   // novedad: versión ya bajada, lista para ponerse
   unidades: Unidad[]; analisis: Analisis | null;
   permiso: boolean; permisoApps: boolean;
   apps: AppMovil[]; papelera: EnPapelera[];
@@ -45,5 +45,6 @@ export interface Peticiones {
   permiso: [{ cual: 'archivos' | 'apps' }, null];
   desinstalar: [{ paquete: string }, null];
   cacheApps: [undefined, null];
-  actualizar: [undefined, null];
+  buscarVersion: [undefined, string];
+  actualizar: [undefined, null];           // instala la que ya está bajada
 }

@@ -36,7 +36,6 @@ class MainActivity : Activity() {
         if (l.isNotEmpty()) MediaScannerConnection.scanFile(applicationContext, l.toTypedArray(), null, null)
     })
     private val trabajo = Any()
-    @Volatile private var novedad: JSONObject? = null
     @Volatile private var medidas: List<JSONObject> = emptyList()
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -55,9 +54,18 @@ class MainActivity : Activity() {
         setContentView(web)
         hilos.execute {
             if (Environment.isExternalStorageManager()) try { synchronized(trabajo) { motor.vaciar(Motor.DIAS) } } catch (e: Exception) { Log.e(TAG, "papelera", e) }
-            novedad = Novedad.buscar()
-            if (novedad != null) js("window.cambiar && cambiar()")
+            try { Novedad.buscar()?.let(::bajar) } catch (e: Exception) { Log.w(TAG, "sin mirar versiones", e) }
         }
+    }
+
+    private fun bajar(n: Novedad.Nueva) { Novedad.bajar(applicationContext, n); js("window.cambiar && cambiar()") }
+
+    private fun buscarVersion(): String {
+        val n = try { Novedad.buscar() } catch (e: IOException) { throw ErrorUsuario("No he podido mirar si hay versión nueva. Revisa tu conexión y prueba otra vez.") }
+        if (n == null) return "Tienes la última versión: la ${BuildConfig.VERSION_NAME}."
+        if (Novedad.lista?.version == n.version) return "La ${n.version} ya está bajada."
+        hilos.execute { try { bajar(n) } catch (e: Exception) { Log.e(TAG, "bajar", e) } }
+        return "Bajando la ${n.version}. Te aviso aquí cuando esté."
     }
 
     // se vuelve de dar un permiso o de desinstalar algo
@@ -129,7 +137,8 @@ class MainActivity : Activity() {
         "desinstalar" -> { ir(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", x.getString("paquete"), null))); null }
         // Android enseña su propia pregunta antes de vaciar nada
         "cacheApps" -> { conAcceso(); runOnUiThread { @Suppress("DEPRECATION") try { startActivityForResult(Intent(StorageManager.ACTION_CLEAR_APP_CACHE), 1) } catch (e: ActivityNotFoundException) { ajustes() } }; null }
-        "actualizar" -> { novedad?.getString("url")?.takeIf { it.startsWith(Novedad.WEB) }?.let { ir(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }; null }
+        "buscarVersion" -> buscarVersion()
+        "actualizar" -> { Novedad.instalar(applicationContext); null }
         else -> { conAcceso(); synchronized(trabajo) { when (que) {
             "analizar" -> { medirApps(); motor.analizar(); null }
             "repetidos" -> { motor.repetidos(); null }
@@ -147,7 +156,7 @@ class MainActivity : Activity() {
     private fun estado(): JSONObject {
         val s = getSystemService(StorageStatsManager::class.java)
         val acceso = Environment.isExternalStorageManager()
-        return JSONObject().put("plataforma", "android").put("demo", false).put("version", BuildConfig.VERSION_NAME).put("novedad", novedad?.getString("version") ?: "")
+        return JSONObject().put("plataforma", "android").put("demo", false).put("version", BuildConfig.VERSION_NAME).put("novedad", Novedad.lista?.version ?: "")
             .put("unidades", JSONArray().put(JSONObject().put("id", Motor.UNIDAD).put("nombre", "Este móvil")
                 .put("total", s.getTotalBytes(StorageManager.UUID_DEFAULT)).put("libre", s.getFreeBytes(StorageManager.UUID_DEFAULT))))
             .put("permiso", acceso).put("permisoApps", usoPermitido())

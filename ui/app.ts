@@ -66,6 +66,8 @@ const progreso = () => {
 };
 const casilla = (t: string, cifra: string, que: string, b: string) => `<div class="casilla"><h2>${t}</h2><p class="cifra">${cifra}</p><p>${que}</p>${b}</div>`;
 
+const pieVersion = (antes = '') => `<div class="mandos"><span class="banda pequeno">${antes}Versión ${esc(e.version)}</span>${boton('buscarVersion', '', 'Buscar actualización')}</div>`;
+
 function inicio() {
   const a = analisis(), u = actual();
   if (!u) return titulo('Sin<br>discos') + sub('No encuentro ningún disco que mirar.');
@@ -76,7 +78,7 @@ function inicio() {
   if (!a) return `${titulo('Haz<br>hueco')}${sub(hueco)}
     <div class="mandos">${elegir}${e.permiso ? boton('analizar', '', 'Analizar', 'lleno') : boton('permiso', 'archivos', 'Dar permiso', 'lleno')}</div>
     ${e.permiso ? '' : `<p class="sub"><span class="banda">Para ver qué ocupa, Android pide «acceso a todos los archivos». Nada sale del móvil.</span></p>`}
-    <section class="bloque">${muro(null)}</section>`;
+    <section class="bloque">${muro(null)}</section>${pieVersion()}`;
   const sobra = seguro(a) + copias(a), v = viejos(a), p = e.papelera;
   return `${sobra > 0 ? titulo(`Te sobran<br>${tam(sobra)}`) : titulo('Todo<br>limpio')}${sub(hueco)}
     <div class="mandos">${elegir}${boton('analizar', '', 'Analizar otra vez')}</div>
@@ -87,7 +89,7 @@ function inicio() {
       ${casilla('Descargas viejas', tam(suma(v)), v.length ? `${plural(v.length, 'archivo', 'archivos')} de hace más de medio año.` : 'Nada de hace más de medio año.', boton('tipo', 'viejo', 'Ver'))}
       ${movil() ? casilla('Papelera', tam(suma(p)), p.length ? `${plural(p.length, 'archivo', 'archivos')}. Se borran solos a los 30 días.` : 'Está vacía.', boton('ir', 'papelera', 'Abrir')) : ''}
     </section>
-    <p class="pie"><span class="banda">${plural(a.n, 'archivo', 'archivos')} mirados.${a.sinLeer ? ` ${plural(a.sinLeer, 'carpeta', 'carpetas')} que el sistema no deja ver.` : ''} Versión ${esc(e.version)}.</span></p>`;
+    ${pieVersion(`${plural(a.n, 'archivo', 'archivos')} mirados.${a.sinLeer ? ` ${plural(a.sinLeer, 'carpeta', 'carpetas')} que el sistema no deja ver.` : ''} `)}`;
 }
 
 function vistaLimpiar(a: Analisis) {
@@ -172,7 +174,7 @@ function pintar() {
   const total = [...marcados.values()].reduce((x, y) => x + y, 0);
   $('barra').hidden = !marcados.size || !['archivos', 'copias', 'carpetas'].includes(vista) || ocupado;
   $('barra').innerHTML = `<p>${plural(marcados.size, 'marcado', 'marcados')}. ${tam(total)}</p><div>${boton('desmarcar', '', 'Quitar marcas', '')}${boton('borrar', '', 'A la papelera', 'lleno')}</div>`;
-  const nov = e.novedad ? `<div><div class="texto"><p>Hay versión nueva: ${esc(e.novedad)}.</p></div><div class="botones">${boton('actualizar', '', 'Actualizar', '')}</div></div>` : '';
+  const nov = e.novedad ? `<div><div class="texto"><p>La versión ${esc(e.novedad)} está lista.${movil() ? '' : ' Se pone sola al cerrar la app.'}</p></div><div class="botones">${boton('actualizar', '', 'Actualizar ahora', '', ocupado ? 'disabled' : '')}</div></div>` : '';
   $('aviso').innerHTML = nov + (aviso ? `<div class="${aviso.mal ? 'mal' : ''}"><div class="texto"><p>${esc(aviso.texto)}</p>${aviso.lineas?.length ? `<ul>${aviso.lineas.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div><div class="botones">${aviso.botones ?? ''}${boton('callar', '', 'Vale', '')}</div></div>` : '');
 }
 async function refrescar() {
@@ -228,7 +230,12 @@ const acciones: Record<string, (v: string, el: HTMLElement) => unknown> = {
   permiso: v => p.pedir('permiso', { cual: v as 'apps' }),
   mostrar: v => p.pedir('mostrar', { ruta: v }).catch(x => { aviso = { texto: x.message, mal: true }; pintar(); }),
   papelera: () => p.pedir('papelera'),
-  actualizar: () => p.pedir('actualizar'),
+  async buscarVersion(_v, el) {
+    (el as HTMLButtonElement).disabled = true; el.textContent = 'Buscando…';
+    try { aviso = { texto: await p.pedir('buscarVersion') }; } catch (x) { aviso = { texto: (x as Error).message, mal: true }; }
+    await refrescar(); scrollTo(0, 0);
+  },
+  actualizar: () => p.pedir('actualizar').catch(x => { aviso = { texto: x.message, mal: true }; return refrescar(); }),
   cacheApps: () => p.pedir('cacheApps'),
   desinstalar: async v => { await p.pedir('desinstalar', { paquete: v }); await refrescar(); },
   entrar,

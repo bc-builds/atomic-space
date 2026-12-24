@@ -12,15 +12,22 @@
     "demo": "node montar.mjs && electron . --demo",
     "tipos": "tsc --noEmit",
     "test": "node montar.mjs --test && node --test dist-test/motor.test.js",
-    "dist": "node montar.mjs && electron-builder --win"
+    "dist": "node montar.mjs && electron-builder --win dir"
   },
   "build": {
     "appId": "app.atomicspace",
-    "files": ["dist/**"],
-    "directories": { "output": "salida" },
-    "win": { "target": ["nsis"], "icon": "ui/icono.png" },
-    "nsis": { "artifactName": "Atomic-Space-Instalador-${version}.exe" },
-    "publish": { "provider": "github", "owner": "bc-builds", "repo": "atomic-space" }
+    "files": [
+      "dist/**"
+    ],
+    "directories": {
+      "output": "salida"
+    },
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "icon": "windows/icono.ico"
+    }
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -28,8 +35,5 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2"
-  },
-  "dependencies": {
-    "electron-updater": "^6.8.11"
   }
 }

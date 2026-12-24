@@ -67,6 +67,7 @@ export function demo(movil: boolean): Puente {
       const bien = await pasos('analizar', 40, p => ({ n: Math.round(fin.n * p), bytes: (total - libre) * p, donde: lista[Math.floor(p * 17)].ruta, tipos: Object.fromEntries(Object.entries(fin.tipos).map(([t, x]) => [t, { bytes: x.bytes * p, n: Math.round(x.n * p) }])) as Analisis['tipos'] }));
       if (bien) a = { ...fin, unidad };
     },
+    async buscarVersion() { await pausa(500); return 'Tienes la última versión: la 0.1.'; },
     async cancelar() { turno++; },
     async repetidos() {
       if (!a || !await pasos('repetidos', 22, p => ({ donde: lista[Math.floor(p * 17)].ruta }))) return;

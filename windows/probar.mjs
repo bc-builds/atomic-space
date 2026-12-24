@@ -1,0 +1,57 @@
+// Usa la app instalada desde fuera, por el puerto de depuración. Uso: node windows/probar.mjs entera|boton|cerrar
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+const espera = ms => new Promise(r => setTimeout(r, ms));
+async function hasta(que, s, f) {
+  for (let i = 0; i < s * 2; i++) { const x = await f().catch(() => null); if (x) { console.log(`ok: ${que} (${i / 2} s)`); return x; } await espera(500); }
+  throw Error('No ha pasado: ' + que);
+}
+const pagina = await hasta('la app abre su ventana', 60, async () => (await (await fetch('http://127.0.0.1:9222/json')).json()).find(p => p.type === 'page' && p.url.includes('index.html')));
+const ws = new WebSocket(pagina.webSocketDebuggerUrl);
+await new Promise(r => { ws.onopen = r; });
+let n = 0; const van = new Map();
+ws.onmessage = m => { const d = JSON.parse(m.data); van.get(d.id)?.(d); };
+const js = async codigo => { const r = await new Promise(si => { van.set(++n, si); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression: codigo, awaitPromise: true, returnByValue: true } })); }); if (r.result.exceptionDetails) throw Error(JSON.stringify(r.result.exceptionDetails)); return r.result.result.value; };
+const pedir = async (que, x = {}) => { const r = await js(`Atomic.pedir(${JSON.stringify(que)}, ${JSON.stringify(x)})`); if (r.error) throw Error(que + ': ' + r.error); return r.valor; };
+const clic = t => js(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(${JSON.stringify(t)}) && !b.disabled); b?.click(); return !!b; })()`);
+const ve = t => js(`document.body.innerText.toLowerCase().includes(${JSON.stringify(t.toLowerCase())})`);
+const debe = (c, m) => { if (!c) throw Error(m); console.log('ok: ' + m); };
+
+if (process.argv[2] === 'entera') {
+  const bajadas = homedir() + '\\Downloads\\', a = bajadas + 'atomic-a.zip', b = bajadas + 'atomic-b.zip';
+  const e = await pedir('estado');
+  console.log(JSON.stringify(e.unidades));
+  debe(e.unidades.some(u => u.id === 'C:' && u.total > u.libre && u.libre > 0), 've los discos');
+  await hasta('botón de buscar actualización', 10, () => clic('Buscar actualización'));
+  await hasta('contesta el botón', 30, async () => await ve('última versión') || ve('Bajando la'));
+  await clic('Vale');
+  let t = Date.now();
+  await hasta('botón de analizar', 10, () => clic('Analizar'));
+  await hasta('analiza C: entero', 400, () => ve('Analizar otra vez'));
+  let r = (await pedir('estado')).analisis;
+  console.log(`${r.n} archivos en ${(Date.now() - t) / 1000} s, ${r.sinLeer} sin leer`, JSON.stringify(r.tipos), JSON.stringify(r.limpieza));
+  debe(r.archivos.some(x => x.ruta === a && x.descarga), 'encuentra lo de Descargas');
+  debe(!r.archivos.some(x => /^C:\\(Windows|Program Files|ProgramData)/i.test(x.ruta)), 'no propone nada del sistema');
+  debe(r.limpieza.find(l => l.id === 'temporales').bytes >= 3e6, 've los temporales viejos');
+  const intento = await pedir('borrar', { rutas: ['C:\\Windows\\notepad.exe', 'C:\\Windows', 'C:\\Users'] });
+  debe(intento.n === 0 && intento.fallos.length === 3 && existsSync('C:\\Windows\\notepad.exe'), 'se niega a borrar cosas de Windows');
+  const l = await pedir('limpiar', { ids: ['temporales'] });
+  debe(l.bytes >= 3e6 && !existsSync(process.env.LOCALAPPDATA + '\\Temp\\atomic-viejo') && existsSync(process.env.LOCALAPPDATA + '\\Temp\\atomic-nuevo'), 'limpia lo viejo y deja lo reciente');
+  t = Date.now();
+  await pedir('repetidos');
+  r = (await pedir('estado')).analisis;
+  console.log(`repetidos: ${r.repetidos.length} en ${(Date.now() - t) / 1000} s`);
+  debe(r.repetidos.some(g => g.copias.length === 2 && g.copias.some(c => c.ruta === a) && g.copias.some(c => c.ruta === b)), 'encuentra la copia');
+  debe((await pedir('borrar', { rutas: [a, b] })).n === 0 && existsSync(a) && existsSync(b), 'no borra las dos');
+  debe((await pedir('borrar', { rutas: [b] })).n === 1 && !existsSync(b) && existsSync(a), 'manda la copia a la papelera');
+  const p = (await pedir('estado')).analisis.limpieza.find(x => x.id === 'papelera');
+  debe(p.bytes >= 5e6, 'la papelera la tiene');
+  const v = await pedir('vaciar');
+  debe(v.bytes >= 5e6 && !v.fallos.length, 'vacía la papelera');
+  await js('location.reload()'); await espera(3000);
+}
+if (process.argv[2] === 'boton' || process.argv[2] === 'cerrar') {
+  await hasta('baja sola la versión nueva', 90, () => ve('99.0.1 está lista'));
+  if (process.argv[2] === 'boton') await clic('Actualizar ahora');
+}
+ws.close();

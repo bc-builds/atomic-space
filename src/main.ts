@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, shell, utilityProcess, type UtilityProcess } from 'electron';
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -11,6 +11,7 @@ let ventana: BrowserWindow | null = null;
 
 app.setAppUserModelId('app.atomicspace');
 if (!app.requestSingleInstanceLock()) app.quit();
+app.on('window-all-closed', () => {}); // de salir se encarga el cierre de la ventana
 app.on('second-instance', () => { ventana?.restore(); ventana?.focus(); });
 
 /** Habla con el proceso del motor. Si se cae, se levanta otro con la siguiente petición */
@@ -40,7 +41,8 @@ class Enlace {
 const motor = new Enlace();
 let analisis: Analisis | null = null;
 const cambia = () => ventana?.webContents.send('cambia');
-const actualizador = new Actualizador(cambia);
+const actualizador = new Actualizador(app.getVersion(), join(process.env.LOCALAPPDATA ?? app.getPath('userData'), 'Atomic Space'), u => net.fetch(u, { cache: 'no-cache' }), cambia);
+const seActualiza = win && app.isPackaged;
 
 const hacer: Record<string, (x: any) => Promise<unknown>> = {
   async estado(): Promise<Estado> {
@@ -83,7 +85,12 @@ const hacer: Record<string, (x: any) => Promise<unknown>> = {
     const queda = analisis!.limpieza.find(l => l.id === 'papelera');
     return { n: (antes?.n ?? 0) - (queda?.n ?? 0), bytes: (antes?.bytes ?? 0) - (queda?.bytes ?? 0), fallos: queda?.n ? [{ nombre: 'Papelera', porque: `Quedan ${queda.n} archivos` }] : [] };
   },
-  async actualizar() { actualizador.instalar(); return null; },
+  async buscarVersion() { return seActualiza ? actualizador.buscar() : 'Solo se actualiza la app instalada.'; },
+  async actualizar() {
+    if (!await actualizador.instalar(true)) throw Error('No se ha podido actualizar. Prueba a buscar la actualización otra vez.');
+    app.quit();
+    return null;
+  },
 };
 
 void app.whenReady().then(() => {
@@ -98,6 +105,6 @@ void app.whenReady().then(() => {
   ventana.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   ventana.webContents.on('will-navigate', e => e.preventDefault());
   void ventana.loadFile(join(__dirname, 'ui/index.html'), demo ? { hash: 'demo' } : {});
-  ventana.on('closed', () => { ventana = null; app.quit(); });
-  actualizador.empezar();
+  ventana.on('closed', () => { ventana = null; void actualizador.instalar(false).finally(() => app.quit()); }); // si hay versión bajada, se pone al cerrar
+  if (seActualiza) actualizador.empezar();
 });

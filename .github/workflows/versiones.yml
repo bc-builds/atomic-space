@@ -2,7 +2,7 @@ name: Versiones de Windows y Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, instalador]  # en «instalador» se prueba sin publicar
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   instalador:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
@@ -22,19 +22,36 @@ jobs:
       - run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version
       - run: npm run dist -- --publish never
 
-      - name: Instalarlo y abrirlo de verdad
+      - name: Compilar el instalador
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          Start-Process (Get-ChildItem salida/*.exe).FullName -ArgumentList '/S' -Wait
-          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Atomic Space.exe' | Select-Object -First 1
-          if (-not $app) { throw 'No se ha instalado' }
-          $p = Start-Process $app.FullName -PassThru
-          Start-Sleep 12
-          $p.Refresh()
-          if ($p.HasExited) { throw "Se ha cerrado sola con código $($p.ExitCode)" }
-          if ($p.MainWindowTitle -ne 'Atomic Space') { throw "Ventana inesperada: '$($p.MainWindowTitle)'" }
-          Stop-Process $p
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          # las pantallas, a BMP: es lo que entiende Inno Setup
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory arte-bmp | Out-Null
+          foreach ($f in Get-ChildItem windows/arte/*.png) {
+            $de = [Drawing.Image]::FromFile($f.FullName); $a = New-Object Drawing.Bitmap $de.Width, $de.Height, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+            $g = [Drawing.Graphics]::FromImage($a); $g.DrawImage($de, 0, 0, $de.Width, $de.Height)
+            $a.Save("$pwd/arte-bmp/$($f.BaseName).bmp", [Drawing.Imaging.ImageFormat]::Bmp); $g.Dispose(); $a.Dispose(); $de.Dispose()
+          }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q "/DVersion=0.1.${{ github.run_number }}" windows\instalador.iss
+          Get-ChildItem salida
+
+      - name: Probarlo de verdad
+        shell: pwsh
+        run: ./windows/probar.ps1 (Get-ChildItem salida/*.exe).FullName
+
+      - name: Capturas a una rama (solo en pruebas)
+        if: always() && github.ref == 'refs/heads/instalador'
+        shell: pwsh
+        run: |
+          cd capturas
+          git init -q -b capturas
+          git add .
+          git -c user.name=ci -c user.email=ci@localhost commit -q -m "Capturas de ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" capturas
 
       - name: Publicar
         if: github.ref == 'refs/heads/main'
@@ -42,7 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v0.1.${{ github.run_number }}" (Get-ChildItem salida/*.exe, salida/*.exe.blockmap, salida/latest.yml).FullName --target $env:GITHUB_SHA --title "Atomic Space 0.1.${{ github.run_number }}" --notes "Windows: el .exe. Android: el .apk."
+          gh release create "v0.1.${{ github.run_number }}" (Get-ChildItem salida/*.exe).FullName --target $env:GITHUB_SHA --title "Atomic Space 0.1.${{ github.run_number }}" --notes "Windows: el .exe. Android: el .apk."
 
   # va después para que el APK cuelgue de la misma versión que el instalador
   apk:

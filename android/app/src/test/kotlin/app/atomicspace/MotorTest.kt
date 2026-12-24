@@ -63,4 +63,9 @@ class MotorTest {
         assertEquals(2000L, motor.limpiar(listOf("miniaturas", "estados", "restos")).getLong("bytes"))
         assertFalse(mini.exists() || media.exists()); assertTrue(reciente.exists() && foto.exists())
     }
+    @Test fun versiones() {
+        fun hay(tag: String, resto: String) = Novedad.elegir(JSONObject("""{"tag_name":"$tag","assets":[{"name":"x.exe"},$resto]}"""), "0.1.9")?.version
+        val apk = """{"name":"a.apk","digest":"sha256:ab","browser_download_url":"u"}"""
+        assertEquals("0.1.10", hay("v0.1.10", apk)); assertNull(hay("v0.1.9", apk)); assertNull(hay("v0.1.10", """{"name":"a.apk","digest":null}"""))
+    }
 }

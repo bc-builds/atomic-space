@@ -3,6 +3,8 @@ import { linkSync, mkdirSync, mkdtempSync, existsSync, rmSync, symlinkSync, utim
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
+import { Actualizador, elegir } from '../src/actualizar';
 import { tipoDe } from '../src/clases';
 import { gruposWindows, limpiarGrupos, medirGrupos } from '../src/limpieza';
 import { Motor } from '../src/motor';
@@ -114,4 +116,20 @@ test('limpieza: respeta lo reciente, los enlaces y los programas abiertos', asyn
   assert.ok(!existsSync(vieja) && !existsSync(disc) && existsSync(cache) && existsSync(claves) && existsSync(fuera));
   await limpiarGrupos(gs, luego, async () => new Set());
   assert.ok(!existsSync(cache) && existsSync(claves) && existsSync(fuera));
+});
+
+test('versiones: solo más nuevas, con instalador y con suma', () => {
+  const v = (tag_name: string, digest: string | null = 'sha256:ab', name = 'a.exe') => ({ tag_name, assets: [{ name, digest, browser_download_url: 'u' }] });
+  assert.equal(elegir([v('v0.1.9'), v('v0.1.10'), v('v0.1.2')], '0.1.8')!.version, '0.1.10');
+  assert.equal(elegir([v('v0.1.8'), v('v9', null), v('v9', 'sha256:ab', 'a.apk'), v('beta'), { ...v('v9'), draft: true }], '0.1.8'), null);
+});
+test('versiones: baja, comprueba la suma y no acepta otra cosa', async t => {
+  const { casa } = sitio(t), bueno = 'instalador', sha = createHash('sha256').update(bueno).digest('hex');
+  const con = (cuerpo: string) => { let ok = () => {}; const listo = new Promise<void>(r => { ok = r; }); const a = new Actualizador('0.1', join(casa, 'act'), async u => new Response(u === 'exe' ? cuerpo : JSON.stringify([{ tag_name: 'v0.2', assets: [{ name: 'a.exe', digest: 'sha256:' + sha, browser_download_url: 'exe' }] }])), ok); return { a, listo }; };
+  const malo = con('otra cosa');
+  assert.match(await malo.a.buscar(), /Bajando la 0.2/); await new Promise(r => setTimeout(r, 150));
+  assert.equal(malo.a.lista, ''); assert.equal(await malo.a.instalar(true), false);
+  const b = con(bueno); await b.a.buscar(); await b.listo;
+  assert.equal(b.a.lista, '0.2'); assert.match(await b.a.buscar(), /ya está bajada/);
+  await assert.rejects(new Actualizador('0.1', casa, async () => { throw Error('sin red'); }, () => {}).buscar(), /conexión/);
 });
