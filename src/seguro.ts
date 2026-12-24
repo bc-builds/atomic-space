@@ -1,4 +1,4 @@
-import { posix, win32 } from 'node:path';
+import path, { win32 } from 'node:path';
 
 /** Qué es de quién en este equipo. Todo lo que no sea claramente tuyo no se borra */
 export interface Zonas { win: boolean; casa: string; windir: string; fijas: string[] } // fijas: carpetas que hay que conservar (Descargas, Escritorio…), no su contenido
@@ -15,7 +15,7 @@ export class Seguro {
   private casa: string;
   private fijas: string[];
   constructor(private z: Zonas) {
-    this.P = z.win ? win32 : posix;
+    this.P = z.win ? win32 : path;
     this.casa = this.norma(z.casa);
     this.fijas = z.fijas.filter(Boolean).map(f => this.norma(f));
   }

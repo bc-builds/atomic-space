@@ -266,14 +266,8 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Codigo: Integer;
-  Viejo: String;
 begin
   CerrarApp();
-  { la 0.1.2 llevaba otro instalador y otra carpeta: se quita para que no queden dos }
-  Viejo := ExpandConstant('{localappdata}\Programs\atomic-space\Uninstall Atomic Space.exe');
-  if FileExists(Viejo) then Exec(Viejo, '/S', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
   Result := '';
 end;
 
