@@ -50,6 +50,7 @@ $suma = (Get-FileHash "$falsa\nuevo.exe" -Algorithm SHA256).Hash.ToLower()
 $web = Start-Process python "-m http.server 9124 --bind 127.0.0.1 --directory `"$falsa`"" -PassThru -WindowStyle Hidden
 $marca = "$app\resources\marca.txt"
 try {
+  Esperar 'el servidor de mentira contesta' 60 { try { (Invoke-RestMethod 'http://127.0.0.1:9124/lista.json' -TimeoutSec 5)[0].tag_name -eq 'v99.0.1' } catch { $false } }
   $env:ATOMIC_SPACE_VERSIONES = 'http://127.0.0.1:9124/lista.json'
   Remove-Item $escritorio
   Set-Content $marca x
