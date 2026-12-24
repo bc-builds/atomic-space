@@ -1,0 +1,10 @@
+on: { push: { branches: [medir] } }
+jobs:
+  m:
+    runs-on: windows-latest
+    strategy: { fail-fast: false, matrix: { modo: ["nodo 24", "sinc 1", "asin 64", "hilos 16"] } }
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm install --no-save --ignore-scripts=false koffi@3.5.1 --prefix .
+      - run: node medir.mjs ${{ matrix.modo }}
+        env: { UV_THREADPOOL_SIZE: 64 }
