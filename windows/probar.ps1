@@ -79,9 +79,19 @@ try {
 
 # --- usarla entera; va al final porque analizar C: tarda minutos en el disco de GitHub
 $env:ATOMIC_SPACE_VERSIONES = ''
+$prueba = New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\Atomic Prueba"; [IO.File]::WriteAllBytes("$prueba\datos.bin", $b[0..3MB])
+$clave = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\AtomicPrueba'
+Set-Content "$prueba\quitar.cmd" "@if not `"%~1`"==`"/quitar`" exit /b 1`r`n@reg delete $clave /f`r`n@rd /s /q `"$prueba`""
+$k = New-Item -Force "Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\AtomicPrueba"
+$k | Set-ItemProperty -Name DisplayName -Value 'Atomic Prueba'; $k | Set-ItemProperty -Name InstallLocation -Value "$prueba"; $k | Set-ItemProperty -Name UninstallString -Value "`"$prueba\quitar.cmd`" /quitar"
 Start-Process $exe '--remote-debugging-port=9222'
-Usar 'entera'; Start-Sleep 2; Captura '5-analizado'
+Usar 'entera'; Start-Sleep 2; Captura '5-programas'
 Cerrar; Esperar 'se cierra' 30 { -not (Get-Process 'Atomic Space' -ErrorAction SilentlyContinue) }
+
+node windows/probar.mjs envejecer; if ($LASTEXITCODE) { throw 'No ha guardado el análisis' }
+Start-Process $exe '--remote-debugging-port=9222'
+Usar 'memoria'; Captura '8-memoria'
+Cerrar; Esperar 'se cierra otra vez' 30 { -not (Get-Process 'Atomic Space' -ErrorAction SilentlyContinue) }
 
 Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
 Esperar 'se desinstala' 60 { -not (Test-Path $exe) }

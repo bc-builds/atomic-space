@@ -14,6 +14,8 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 class ErrorUsuario(m: String) : Exception(m)
 private class Cancelado : Exception()
@@ -24,7 +26,8 @@ data class Archivo(val ruta: String, val bytes: Long, val fecha: Long, val tipo:
 }
 
 /** Lo mismo que hace src/motor.ts en el ordenador, con las reglas del móvil. Sin nada de Android dentro, para poder probarlo. */
-class Motor(raizDada: File, private val avisar: (JSONObject) -> Unit = {}, private val tocado: (List<String>) -> Unit = {}) {
+class Motor(raizDada: File, private val avisar: (JSONObject) -> Unit = {}, private val tocado: (List<String>) -> Unit = {}, memoria: () -> File? = { null }) {
+    private val memoria by lazy(memoria)
     private val raiz = raizDada.canonicalFile
     private val papelera = File(raiz, PAPELERA)
     private val indice = File(papelera, "indice.json")
@@ -35,6 +38,7 @@ class Motor(raizDada: File, private val avisar: (JSONObject) -> Unit = {}, priva
 
     @Volatile private var hecho: Resultado? = null
     @Volatile private var turno = 0
+    private val idos = ArrayList<String>() // lo que se borra mientras se analiza por detrás
     /** Lo que ocupan las apps lo sabe Android, no el recorrido */
     @Volatile var apps = 0L
 
@@ -60,8 +64,9 @@ class Motor(raizDada: File, private val avisar: (JSONObject) -> Unit = {}, priva
     }
 
     // ---- analizar ----
-    fun analizar() {
+    fun analizar(fondo: Boolean = false) {
         val t = ++turno
+        synchronized(idos) { idos.clear() }
         val tipos = TIPOS.associateWith { LongArray(2) }
         val carpetas = HashMap<String, Long>()
         val todos = ArrayList<Archivo>()
@@ -84,7 +89,7 @@ class Motor(raizDada: File, private val avisar: (JSONObject) -> Unit = {}, priva
                     n++; bytes += b
                     if (b >= MINIMO && !oculto(ruta) && pega(ruta).isEmpty()) todos += Archivo(ruta, b, a.lastModifiedTime().toMillis(), tipo, ruta.startsWith(bajadas))
                     val ya = System.currentTimeMillis()
-                    if (ya - ultimo > 150) { ultimo = ya; avisar(avance("analizar", n, bytes, ruta).put("tipos", tiposJson(tipos))) }
+                    if (!fondo && ya - ultimo > 150) { ultimo = ya; avisar(avance("analizar", n, bytes, ruta).put("tipos", tiposJson(tipos))) }
                     return FileVisitResult.CONTINUE
                 }
                 override fun visitFileFailed(f: Path, e: IOException): FileVisitResult { sinLeer++; return FileVisitResult.CONTINUE }
@@ -101,7 +106,51 @@ class Motor(raizDada: File, private val avisar: (JSONObject) -> Unit = {}, priva
         val listas = (todos.groupBy { it.tipo }.values + listOf(todos.filter { it.descarga }))
             .flatMap { l -> l.sortedByDescending { it.bytes }.take(POR_TIPO) }.distinctBy { it.ruta }.sortedByDescending { it.bytes }
         val limpieza = medir()
-        if (t == turno) hecho = Resultado(System.currentTimeMillis(), n, sinLeer, tipos, listas, todos, carpetas, limpieza, null)
+        val nuevo = Resultado(System.currentTimeMillis(), n, sinLeer, tipos, listas, todos, carpetas, limpieza, siguenIguales(hecho?.repetidos, todos))
+        synchronized(idos) {
+            if (t != turno) return
+            quitar(nuevo, idos.toList())
+            hecho = nuevo
+        }
+    }
+    /** Los repetidos ya encontrados valen mientras no hayan cambiado. Si no queda ninguno, toca buscar otra vez */
+    private fun siguenIguales(antes: List<List<Archivo>>?, ahora: List<Archivo>): List<List<Archivo>>? {
+        val hay = ahora.toHashSet()
+        return antes?.map { g -> g.filter { it in hay } }?.filter { it.size > 1 }?.ifEmpty { null }
+    }
+
+    // ---- el análisis de la última vez ----
+    val cuando get() = hecho?.cuando ?: 0L
+    fun guardar() {
+        val f = memoria ?: return
+        val h = hecho ?: return
+        val g = JSONObject().put("v", 1).put("cuando", h.cuando).put("n", h.n).put("sinLeer", h.sinLeer).put("limpieza", h.limpieza)
+            .put("tipos", JSONObject().apply { for ((k, v) in h.tipos) put(k, JSONArray(v.toList())) })
+            .put("carpetas", JSONObject(h.carpetas as Map<*, *>)).put("candidatos", JSONArray(h.candidatos.map { it.json() })).put("archivos", JSONArray(h.archivos.map { it.ruta }))
+            .put("repetidos", h.repetidos?.let { r -> JSONArray(r.map { g -> JSONArray(g.map { it.ruta }) }) } ?: JSONObject.NULL)
+        try {
+            val medio = File(f.path + ".medio")
+            GZIPOutputStream(medio.outputStream()).bufferedWriter().use { it.write(g.toString()) }
+            Files.move(medio.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: IOException) { /* se queda el de antes */ }
+    }
+    fun recordar(): Boolean {
+        val f = memoria ?: return false
+        if (hecho != null || !f.exists()) return false
+        try {
+            val g = JSONObject(GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() })
+            if (g.getInt("v") != 1) return false
+            fun <T> lista(a: JSONArray, x: (Int) -> T) = (0 until a.length()).map(x)
+            val c = g.getJSONArray("candidatos")
+            val todos = lista(c) { i -> c.getJSONObject(i).let { Archivo(it.getString("ruta"), it.getLong("bytes"), it.getLong("fecha"), it.getString("tipo"), it.getBoolean("descarga")) } }
+            val por = todos.associateBy { it.ruta }
+            fun rutas(a: JSONArray) = lista(a) { a.getString(it) }.mapNotNull { por[it] }
+            val tipos = g.getJSONObject("tipos").let { t -> TIPOS.associateWith { k -> t.getJSONArray(k).let { longArrayOf(it.getLong(0), it.getLong(1)) } } }
+            val carpetas = HashMap<String, Long>().apply { val x = g.getJSONObject("carpetas"); for (k in x.keys()) put(k, x.getLong(k)) }
+            hecho = Resultado(g.getLong("cuando"), g.getInt("n"), g.getInt("sinLeer"), tipos, rutas(g.getJSONArray("archivos")), todos, carpetas, g.getJSONArray("limpieza"),
+                g.optJSONArray("repetidos")?.let { r -> lista(r) { rutas(r.getJSONArray(it)) }.filter { it.size > 1 } })
+            return true
+        } catch (e: Exception) { f.delete(); return false } // roto: se analiza y ya está
     }
 
     private fun oculto(ruta: String) = ruta.removePrefix(raiz.path).contains("/.")
@@ -199,7 +248,7 @@ class Motor(raizDada: File, private val avisar: (JSONObject) -> Unit = {}, priva
             idos += r; bytes += b
             avisar(avance("borrar", idos.size, bytes, r).put("p", idos.size.toDouble() / quiere.size))
         }
-        quitar(h, idos)
+        synchronized(this.idos) { this.idos += idos; hecho?.let { quitar(it, idos) } } // puede haber entrado el del repaso a mitad
         tocado(idos)
         return resultado(idos.size, bytes, fallos)
     }

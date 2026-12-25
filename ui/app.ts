@@ -12,6 +12,7 @@ let e: Estado, vista: Vista = 'inicio', unidad = '', avance: Avance | null = nul
 let filtro: Tipo | 'todo' | 'viejo' = 'todo', orden: 'peso' | 'fecha' = 'peso', cuantos = TANDA;
 let carpeta: Carpeta | null = null;
 const marcados = new Map<string, number>();        // ruta → bytes
+let programas: 'no' | 'leyendo' | 'si' = 'no';      // en PC se leen al entrar
 let limpiar: Set<string> | null = null;            // null: los marcados de serie
 let aviso: { texto: string; lineas?: string[]; mal?: boolean; botones?: string } | null = null;
 
@@ -28,6 +29,7 @@ function tam(b: number) {
 const num = (n: number) => n.toLocaleString('es-ES', { useGrouping: true });
 const plural = (n: number, uno: string, varios: string) => `${num(n)} ${n === 1 ? uno : varios}`;
 const fecha = (t: number) => new Date(t).toLocaleDateString('es-ES', { month: 'short', year: 'numeric' });
+const hace = (t: number) => { const m = (Date.now() - t) / 60_000; return m < 10 ? '' : m < 60 ? `hace ${Math.floor(m)} minutos` : m < 1440 ? `hace ${plural(Math.floor(m / 60), 'hora', 'horas')}` : `hace ${plural(Math.floor(m / 1440), 'día', 'días')}`; };
 const carpetaDe = (r: string) => r.slice(0, Math.max(r.lastIndexOf('/'), r.lastIndexOf('\\'))).replace('/storage/emulated/0', 'Móvil') || r;
 const suma = (l: { bytes: number }[]) => l.reduce((a, x) => a + x.bytes, 0);
 const boton = (a: string, v: string | number, t: string, clase = 'suelto', extra = '') => `<button type="button" class="${clase}" data-a="${a}" data-v="${esc(v)}" ${extra}>${t}</button>`;
@@ -54,7 +56,7 @@ function muro(tipos: Analisis['tipos'] | null, leyendo = false) {
   return `<div class="muro ${leyendo ? 'leyendo' : ''}" role="img" aria-label="${esc(filas.map(([t, b]) => `${nombre(t)}: ${tam(b)}`).join(', '))}">${celdas}</div>
     <div class="leyenda">${ver.map(([t, b]) => {
       const x = `<span class="muestra t-${t}" aria-hidden="true"></span><span>${nombre(t)}<b>${tam(b)}</b></span>`;
-      return t === 'libre' || t === 'otros' || (t === 'apps' && !movil()) || leyendo ? `<div>${x}</div>` : boton(t === 'apps' ? 'ir' : 'tipo', t, x, '');
+      return t === 'libre' || t === 'otros' || leyendo ? `<div>${x}</div>` : boton(t === 'apps' ? 'ir' : 'tipo', t, x, '');
     }).join('')}</div>`;
 }
 const progreso = () => {
@@ -80,8 +82,8 @@ function inicio() {
     ${e.permiso ? '' : `<p class="sub"><span class="banda">Para ver qué ocupa, Android pide «acceso a todos los archivos». Nada sale del móvil.</span></p>`}
     <section class="bloque">${muro(null)}</section>${pieVersion()}`;
   const sobra = seguro(a) + copias(a), v = viejos(a), p = e.papelera;
-  return `${sobra > 0 ? titulo(`Te sobran<br>${tam(sobra)}`) : titulo('Todo<br>limpio')}${sub(hueco)}
-    <div class="mandos">${elegir}${boton('analizar', '', 'Analizar otra vez')}</div>
+  return `${sobra > 0 ? titulo(`Te sobran<br>${tam(sobra)}`) : titulo('Todo<br>limpio')}${sub(hueco)}${e.repasando ? sub(`Esto es de ${hace(a.cuando) || 'hace un momento'}. Lo estoy repasando por detrás.`) : hace(a.cuando) ? sub(`Analizado ${hace(a.cuando)}.`) : ''}
+    <div class="mandos">${elegir}${e.repasando ? boton('cancelar', '', 'Parar el repaso') : boton('analizar', '', 'Analizar otra vez')}</div>
     <section class="bloque">${muro(a.tipos)}</section>
     <section class="casillas bloque">
       ${casilla('Limpieza segura', tam(seguro(a)), 'Cachés y restos que se vuelven a crear solos.', boton('ir', 'limpiar', 'Limpiar'))}
@@ -119,9 +121,9 @@ const ultima = (g: Copias, r: string) => !marcados.has(r) && g.copias.filter(c =
 function vistaCopias(a: Analisis) {
   if (ocupado) return `${titulo('Buscando<br>repetidos')}${progreso()}<div class="mandos">${boton('cancelar', '', 'Parar')}</div>`;
   if (!a.repetidos) return `${titulo('Repetidos')}${sub('Busca archivos idénticos por dentro, aunque se llamen distinto. Lee los de más de 1 MB, así que tarda un rato.')}<div class="mandos">${boton('buscar', '', 'Buscar repetidos', 'lleno')}</div>`;
-  if (!a.repetidos.length) return `${titulo('Sin<br>repetidos')}${sub('No tienes nada por duplicado.')}`;
+  if (!a.repetidos.length) return `${titulo('Sin<br>repetidos')}${sub('No tienes nada por duplicado.')}<div class="mandos">${boton('buscar', '', 'Buscar otra vez')}</div>`;
   return `${titulo('Repetidos')}${sub(`${tam(copias(a))} en copias idénticas. De cada una se queda siempre al menos un archivo.`)}
-    <div class="mandos">${boton('marcarCopias', '', 'Marcar todas las copias')}</div>
+    <div class="mandos">${boton('marcarCopias', '', 'Marcar todas las copias')}${boton('buscar', '', 'Buscar otra vez')}</div>
     ${a.repetidos.slice(0, cuantos).map(g => `<section class="copia"><div><b>${plural(g.copias.length, 'copia', 'copias')} iguales</b><span>Sobran ${tam(g.bytes)}</span></div>
       <ul class="lista">${g.copias.map(c => fila(c, ultima(g, c.ruta) ? ' · <b class="inv" style="display:inline">Se queda</b>' : '', ultima(g, c.ruta))).join('')}</ul></section>`).join('')}
     ${a.repetidos.length > cuantos ? `<p class="pie">${boton('mas', '', 'Enseñar más')}</p>` : ''}`;
@@ -144,11 +146,19 @@ function vistaCarpetas(a: Analisis) {
       ${c.fijo ? `<span class="banda">No se puede borrar entera: ${esc(c.fijo.toLowerCase())}.</span>` : boton('marcar', c.ruta, marcados.has(c.ruta) ? 'Desmarcar esta carpeta' : 'Marcar esta carpeta', 'suelto', `data-b="${c.bytes}"`)}</div>`;
 }
 
+function vistaProgramas() {
+  if (programas !== 'si') return `${titulo('Programas')}${sub(programas === 'leyendo' ? 'Leyendo los programas instalados…' : 'No he podido leer los programas instalados.')}${programas === 'no' ? `<div class="mandos">${boton('ir', 'apps', 'Probar otra vez')}</div>` : ''}`;
+  if (!e.apps.length) return `${titulo('Programas')}${sub('No encuentro ninguno que se pueda desinstalar.')}`;
+  return `${titulo('Programas')}${sub('Cada uno se quita con su propio desinstalador. Los de Microsoft Store no salen aquí.')}
+    <ul class="lista">${e.apps.slice(0, cuantos).map(x => `<li class="app"><div><b>${esc(x.nombre)}</b>${x.detalle ? `<small>${esc(x.detalle)}</small>` : ''}${x.aviso ? `<small><span class="inv">${esc(x.aviso)}</span></small>` : ''}</div><span class="peso">${x.bytes ? tam(x.bytes) : 'No lo dice'}</span>${boton('desinstalar', x.paquete, 'Desinstalar')}</li>`).join('')}</ul>
+    ${e.apps.length > cuantos ? `<p class="pie">${boton('mas', '', 'Enseñar más')}</p>` : ''}`;
+}
 function vistaApps() {
+  if (!movil()) return vistaProgramas();
   if (!e.permisoApps) return `${titulo('Apps')}${sub('Para saber cuánto ocupa cada app, Android pide «acceso al uso». Solo se mira el tamaño y cuándo la abriste.')}<div class="mandos">${boton('permiso', 'apps', 'Dar permiso', 'lleno')}</div>`;
-  const hace = (t: number) => { const d = Math.floor((Date.now() - t) / 86_400_000); return !t ? 'Sin abrir en el último año' : d < 1 ? 'Abierta hoy' : `Sin abrir desde hace ${plural(d, 'día', 'días')}`; };
+  const abierta = (t: number) => { const d = Math.floor((Date.now() - t) / 86_400_000); return !t ? 'Sin abrir en el último año' : d < 1 ? 'Abierta hoy' : `Sin abrir desde hace ${plural(d, 'día', 'días')}`; };
   return `${titulo('Apps')}${sub('Las que más ocupan, con sus datos.')}<div class="mandos">${boton('cacheApps', '', `Vaciar caché de todas${e.apps.length ? ` (${tam(e.apps.reduce((n, x) => n + x.cache, 0))})` : ''}`)}</div>
-    <ul class="lista">${e.apps.slice(0, cuantos).map(x => `<li class="app"><div><b>${esc(x.nombre)}</b><small>${hace(x.usada)}${x.cache > 1e6 ? ` · ${tam(x.cache)} de caché` : ''}</small></div><span class="peso">${tam(x.bytes)}</span>${boton('desinstalar', x.paquete, 'Desinstalar')}</li>`).join('')}</ul>
+    <ul class="lista">${e.apps.slice(0, cuantos).map(x => `<li class="app"><div><b>${esc(x.nombre)}</b><small>${abierta(x.usada)}${x.cache > 1e6 ? ` · ${tam(x.cache)} de caché` : ''}</small></div><span class="peso">${tam(x.bytes)}</span>${boton('desinstalar', x.paquete, 'Desinstalar')}</li>`).join('')}</ul>
     ${e.apps.length > cuantos ? `<p class="pie">${boton('mas', '', 'Enseñar más')}</p>` : ''}`;
 }
 function vistaPapelera() {
@@ -163,7 +173,7 @@ let pintada = '';
 function pintar() {
   document.documentElement.className = movil() ? 'movil' : 'pc';
   const vistas: [Vista, string][] = [['inicio', 'Inicio'], ['limpiar', 'Limpiar'], ['archivos', 'Archivos'], ['copias', 'Repetidos'], ['carpetas', 'Carpetas']];
-  if (movil()) vistas.push(['apps', 'Apps']);
+  vistas.push(['apps', movil() ? 'Apps' : 'Programas']);
   $('nav').innerHTML = vistas.map(([v, t]) => boton('ir', v, t, '', v === vista ? 'aria-current="page"' : '')).join('');
   const a = analisis(), foco = document.activeElement as HTMLInputElement | null;
   const volver = foco?.dataset?.a ? `[data-a="${foco.dataset.a}"][data-v="${CSS.escape(foco.dataset.v ?? '')}"]` : foco?.name ? `[name="${foco.name}"][value="${CSS.escape(foco.value)}"]` : foco?.dataset?.c ? `[data-c="${foco.dataset.c}"][value="${CSS.escape(foco.value)}"]` : '';
@@ -178,8 +188,11 @@ function pintar() {
   $('aviso').innerHTML = nov + (aviso ? `<div class="${aviso.mal ? 'mal' : ''}"><div class="texto"><p>${esc(aviso.texto)}</p>${aviso.lineas?.length ? `<ul>${aviso.lineas.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div><div class="botones">${aviso.botones ?? ''}${boton('callar', '', 'Vale', '')}</div></div>` : '');
 }
 async function refrescar() {
+  const antes = e?.analisis?.cuando;
   e = await p.pedir('estado');
   if (!e.unidades.some(u => u.id === unidad)) unidad = e.analisis?.unidad ?? e.unidades[0]?.id ?? '';
+  // ha llegado el repaso: lo que se está mirando también se pone al día
+  if (vista === 'carpetas' && carpeta && analisis() && antes !== e.analisis?.cuando) return entrar(carpeta.ruta);
   pintar();
 }
 
@@ -211,6 +224,11 @@ async function entrar(ruta: string) {
   }
   pintar();
 }
+async function leerProgramas() {
+  if (programas === 'no') { programas = 'leyendo'; pintar(); }
+  try { await p.pedir('programas'); programas = 'si'; } catch { programas = 'no'; }
+  await refrescar();
+}
 function marcar(ruta: string, bytes: number, si: boolean) {
   if (!si) { marcados.delete(ruta); return; }
   // una carpeta marcada ya incluye lo de dentro: que no cuente dos veces
@@ -220,7 +238,7 @@ function marcar(ruta: string, bytes: number, si: boolean) {
 }
 
 const acciones: Record<string, (v: string, el: HTMLElement) => unknown> = {
-  async ir(v) { vista = v as Vista; aviso = null; cuantos = TANDA; pintar(); if (v === 'carpetas' && analisis()) await entrar(carpeta?.ruta ?? analisis()!.raiz); },
+  async ir(v) { vista = v as Vista; aviso = null; cuantos = TANDA; pintar(); if (v === 'carpetas' && analisis()) await entrar(carpeta?.ruta ?? analisis()!.raiz); if (v === 'apps' && !movil()) await leerProgramas(); },
   tipo(v) { aviso = null; filtro = v as typeof filtro; vista = 'archivos'; cuantos = TANDA; pintar(); },
   mas() { cuantos += TANDA * 2; pintar(); },
   callar() { aviso = null; pintar(); },
@@ -237,7 +255,15 @@ const acciones: Record<string, (v: string, el: HTMLElement) => unknown> = {
   },
   actualizar: () => p.pedir('actualizar').catch(x => { aviso = { texto: x.message, mal: true }; return refrescar(); }),
   cacheApps: () => p.pedir('cacheApps'),
-  desinstalar: async v => { await p.pedir('desinstalar', { paquete: v }); await refrescar(); },
+  async desinstalar(v, el) {
+    if (movil()) { await p.pedir('desinstalar', { paquete: v }); await refrescar(); return; }
+    const x = e.apps.find(y => y.paquete === v)!;
+    if (!await preguntar(`¿Desinstalar ${x.nombre}?`, `${x.aviso ? `<p><span class="inv">${esc(x.aviso)}.</span> Si no sabes de qué es, déjalo.</p>` : ''}<p>Se abre su propio desinstalador. No pasa por la papelera.</p>`, 'Desinstalar')) return;
+    (el as HTMLButtonElement).disabled = true; el.textContent = 'Abriendo…';
+    try { await p.pedir('desinstalar', { paquete: v }); aviso = { texto: `Desinstalador de ${x.nombre} abierto. Cuando acabe, se irá solo de la lista.` }; }
+    catch (y) { aviso = { texto: (y as Error).message, mal: true }; }
+    await refrescar(); scrollTo(0, 0);
+  },
   entrar,
   marcar(v, el) { marcar(v, Number(el.dataset.b), !marcados.has(v)); pintar(); },
   desmarcar() { marcados.clear(); pintar(); },
@@ -278,7 +304,7 @@ document.addEventListener('change', ev => {
     const a = analisis()!, x = [...a.archivos, ...(a.repetidos ?? []).flatMap(g => g.copias)].find(y => y.ruta === i.value);
     if (x) marcar(x.ruta, x.bytes, i.checked);
   }
-  else if (i.name === 'unidad') { unidad = i.value; marcados.clear(); carpeta = null; limpiar = null; }
+  else if (i.name === 'unidad') { unidad = i.value; marcados.clear(); carpeta = null; limpiar = null; if (!movil()) void p.pedir('recordar', { unidad }).then(refrescar); }
   else if (i.name === 'filtro') { filtro = i.value as typeof filtro; cuantos = TANDA; }
   else if (i.name === 'orden') orden = i.value as typeof orden;
   else return;

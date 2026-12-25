@@ -27,6 +27,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -34,7 +35,9 @@ class MainActivity : Activity() {
     private val motor = Motor(Motor.RAIZ, { js("window.avanzar && avanzar($it)") }, { l ->
         // que la galería se entere de lo que se ha ido o ha vuelto
         if (l.isNotEmpty()) MediaScannerConnection.scanFile(applicationContext, l.toTypedArray(), null, null)
-    })
+    }, { File(filesDir, "analisis.json.gz") })
+    private val repasado = AtomicBoolean()
+    @Volatile private var repasando = false
     private val trabajo = Any()
     @Volatile private var medidas: List<JSONObject> = emptyList()
 
@@ -127,6 +130,17 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Al abrir se ve lo de la última vez y, si ya tiene un rato, se rehace por detrás. Sin el cerrojo: mientras tanto se puede seguir usando */
+    private fun recordar() {
+        if (!repasado.compareAndSet(false, true) || !motor.recordar() || System.currentTimeMillis() - motor.cuando < 3_600_000L) return
+        repasando = true
+        hilos.execute {
+            try { motor.analizar(true); synchronized(trabajo) { motor.guardar() } } catch (e: Exception) { Log.e(TAG, "repasar", e) }
+            repasando = false
+            js("window.cambiar && cambiar()")
+        }
+    }
+
     private fun lista(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
 
     private fun atender(que: String, x: JSONObject): Any? = when (que) {
@@ -139,7 +153,7 @@ class MainActivity : Activity() {
         "cacheApps" -> { conAcceso(); runOnUiThread { @Suppress("DEPRECATION") try { startActivityForResult(Intent(StorageManager.ACTION_CLEAR_APP_CACHE), 1) } catch (e: ActivityNotFoundException) { ajustes() } }; null }
         "buscarVersion" -> buscarVersion()
         "actualizar" -> { Novedad.instalar(applicationContext); null }
-        else -> { conAcceso(); synchronized(trabajo) { when (que) {
+        else -> { conAcceso(); synchronized(trabajo) { val r = when (que) {
             "analizar" -> { medirApps(); motor.analizar(); null }
             "repetidos" -> { motor.repetidos(); null }
             "carpeta" -> motor.carpeta(x.getString("ruta"))
@@ -148,7 +162,7 @@ class MainActivity : Activity() {
             "restaurar" -> motor.restaurar(lista(x.getJSONArray("ids")))
             "vaciar" -> motor.vaciar()
             else -> throw ErrorUsuario("No sé hacer eso.")
-        } } }
+        }; if (que != "carpeta") motor.guardar(); r } }
     }
 
     private fun conAcceso() { if (!Environment.isExternalStorageManager()) throw ErrorUsuario("Falta el permiso de archivos. Dáselo desde Inicio.") }
@@ -156,10 +170,11 @@ class MainActivity : Activity() {
     private fun estado(): JSONObject {
         val s = getSystemService(StorageStatsManager::class.java)
         val acceso = Environment.isExternalStorageManager()
+        if (acceso) synchronized(repasado) { recordar() }
         return JSONObject().put("plataforma", "android").put("demo", false).put("version", BuildConfig.VERSION_NAME).put("novedad", Novedad.lista?.version ?: "")
             .put("unidades", JSONArray().put(JSONObject().put("id", Motor.UNIDAD).put("nombre", "Este móvil")
                 .put("total", s.getTotalBytes(StorageManager.UUID_DEFAULT)).put("libre", s.getFreeBytes(StorageManager.UUID_DEFAULT))))
-            .put("permiso", acceso).put("permisoApps", usoPermitido())
+            .put("repasando", repasando).put("permiso", acceso).put("permisoApps", usoPermitido())
             .put("analisis", (if (acceso) motor.json() else null) ?: JSONObject.NULL)
             .put("apps", JSONArray(medidas)).put("papelera", JSONArray(if (acceso) motor.enPapelera().sortedByDescending { it.getLong("cuando") } else emptyList<JSONObject>()))
     }

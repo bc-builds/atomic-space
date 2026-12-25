@@ -7,7 +7,9 @@ import { createHash } from 'node:crypto';
 import { Actualizador, elegir } from '../src/actualizar';
 import { tipoDe } from '../src/clases';
 import { gruposWindows, limpiarGrupos, medirGrupos } from '../src/limpieza';
+import { guardar, leer } from '../src/memoria';
 import { Motor } from '../src/motor';
+import { elegir as elegirProgramas, ordenDe, pesar, type Apunte } from '../src/programas';
 import { Seguro } from '../src/seguro';
 
 const MB = 1024 * 1024, VIEJO = new Date(Date.now() - 400 * 86_400_000);
@@ -140,4 +142,50 @@ test('papelera: cuenta lo borrado, no los apuntes de Windows', async t => {
   for (const [n, b] of [['desktop.ini', 129], ['$IAB.zip', 90], ['$RAB.zip', 5000]] as const) writeFileSync(join(yo, n), Buffer.alloc(b));
   const [p] = await medirGrupos([{ id: 'papelera', nombre: '', que: '', marcado: false, sitios: [{ base: join(casa, 'bin'), rutas: ['*'], solo: '$R' }] }]);
   assert.deepEqual([p.n, p.bytes], [1, 5000]);
+});
+
+test('memoria: vuelve igual, conserva los repetidos que siguen y no se fía de otro disco', async t => {
+  const { casa, poner, motor } = sitio(t), donde = join(mkdtempSync(join(tmpdir(), 'memoria-')));
+  t.after(() => rmSync(donde, { recursive: true, force: true }));
+  const a = poner('v/a.mp4', lleno(2 * MB, 'a')), b = poner('Descargas/a.mp4', lleno(2 * MB, 'a')); poner('v/z.zip', lleno(3 * MB, 'z'));
+  await motor.analizar('X:', casa, 1000); await motor.buscarRepetidos();
+  assert.equal(motor.analisis!.repetidos!.length, 1);
+  await guardar(donde, motor.guardado()!);
+  assert.equal(await leer(donde, [{ id: 'X:', total: 999 }]), null); assert.equal(await leer(donde, [{ id: 'Y:', total: 1000 }]), null);
+  const otro = sitio(t).motor, m = new Motor(new Seguro({ win: false, casa, windir: '', fijas: [] }), [], join(casa, 'Descargas'), () => assert.fail('por detrás no se avisa'));
+  assert.equal(otro.guardado(), null);
+  m.recordar((await leer(donde, [{ id: 'Y:', total: 1 }, { id: 'X:', total: 1000 }]))!);
+  assert.deepEqual(m.analisis, motor.analisis); assert.equal((await m.carpeta(join(casa, 'v'))).bytes, 5 * MB);
+  assert.equal((await m.comprobar([a, b])).vale.length, 0);
+  // se borra una carpeta mientras se repasa: no puede volver a salir
+  const repaso = m.analizar('X:', casa, 1000, true); rmSync(join(casa, 'v/z.zip')); m.quitar([join(casa, 'v/z.zip')]); await repaso;
+  assert.equal(m.analisis!.archivos.some(x => x.nombre === 'z.zip'), false); assert.equal((await m.carpeta(join(casa, 'v'))).bytes, 2 * MB);
+  assert.equal(m.analisis!.repetidos!.length, 1);
+  rmSync(b); await m.analizar('X:', casa, 1000, true); assert.equal(m.analisis!.repetidos, null);
+  writeFileSync(join(donde, 'X.json.gz'), 'roto'); assert.equal(await leer(donde, [{ id: 'X:', total: 1000 }]), null);
+});
+
+const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', SystemRoot: 'C:\\Windows', LOCALAPPDATA: 'C:\\Users\\Ana\\AppData\\Local', USERPROFILE: 'C:\\Users\\Ana' };
+const G = '{01234567-89AB-CDEF-0123-456789ABCDEF}';
+test('programas: cómo se abre cada desinstalador', () => {
+  const o = (orden: string, id = 'x', msi = 0) => { const r = ordenDe({ id, orden, msi }, env); return r && [r.archivo, r.args]; };
+  assert.deepEqual(o('"C:\\Program Files\\A B\\unins000.exe" /SILENT'), ['C:\\Program Files\\A B\\unins000.exe', '/SILENT']);
+  assert.deepEqual(o('C:\\Program Files\\A B\\quitar.exe'), ['C:\\Program Files\\A B\\quitar.exe', '']);
+  assert.deepEqual(o('C:\\Program Files\\A.exe.d\\u.exe /x "a b.exe"'), ['C:\\Program Files\\A.exe.d\\u.exe', '/x "a b.exe"']);
+  assert.deepEqual(o('%programfiles%\\A\\u.exe -q'), ['C:\\Program Files\\A\\u.exe', '-q']);
+  assert.deepEqual(o(`MsiExec.exe /I${G}`), ['msiexec.exe', `/X${G}`]);
+  assert.deepEqual(o('loquesea', `HKEY_LOCAL_MACHINE\\x\\${G}`, 1), ['msiexec.exe', `/X${G}`]);
+  assert.equal(o(''), null); assert.equal(o('nada que abrir'), null);
+});
+test('programas: solo los que se pueden quitar, y cada uno con lo suyo', () => {
+  const p = (nombre: string, sitio = '', x: Partial<Apunte> = {}): Apunte => ({ id: 'HKLM\\' + nombre, nombre, editor: 'E', kb: 10, sitio, fecha: '20240315', orden: `"C:\\${nombre}\\u.exe"`, msi: 0, oculto: 0, padre: '', fijo: 0, tipo: '', ...x });
+  const l = elegirProgramas([p('Steam', 'C:\\Program Files (x86)\\Steam\\'), p('Juego', '"c:/program files (x86)/steam/steamapps/common/Juego"'), p('Malo', 'C:\\Program Files'), p('Raiz', 'C:\\'), p('Win', 'C:\\Windows\\x'),
+    p('Uno', 'D:\\Junto'), p('Dos', 'D:\\junto'), p('Oculto', '', { oculto: 1 }), p('Parche', '', { padre: 'X' }), p('Fijo', '', { fijo: 1 }), p('Sin', '', { orden: '' }), p('Uno', 'D:\\Junto'),
+    p('Microsoft Visual C++ 2022'), p('Atomic Space', '', { id: 'HKCU\\{76243E21-80BE-4D78-9F77-31FE48BFA05D}_is1' })], env);
+  assert.deepEqual(l.map(x => x.nombre), ['Steam', 'Juego', 'Malo', 'Raiz', 'Win', 'Uno', 'Dos', 'Microsoft Visual C++ 2022']);
+  assert.deepEqual(l.filter(x => x.sitio).map(x => x.nombre), ['Steam', 'Juego']);
+  assert.ok(l.at(-1)!.aviso); assert.equal(l[0].aviso, '');
+  const w = pesar(l, { [l[0].sitio]: 100 * MB, [l[1].sitio]: 90 * MB });
+  assert.deepEqual(w.slice(0, 3).map(x => [x.nombre, x.bytes]), [['Juego', 90 * MB], ['Steam', 10 * MB], ['Dos', 10240]]);
+  assert.match(w[0].detalle!, /^E · Instalado en mar.* 2024$/);
 });

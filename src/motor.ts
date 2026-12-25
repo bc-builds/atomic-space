@@ -4,6 +4,7 @@ import { lstat, open } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { ceros, tipoDe } from './clases';
 import { fechaDe, listar, mismaFecha } from './listar';
+import type { Guardado } from './memoria';
 import { limpiarGrupos, medirGrupos, type Grupo } from './limpieza';
 import type { Seguro } from './seguro';
 import type { Analisis, Archivo, Avance, Carpeta, Copias, Hecho, Hijo, Tipo } from './tipos';
@@ -29,6 +30,8 @@ export class Motor {
   analisis: Analisis | null = null;
   private carpetas = new Map<string, number>();
   private candidatos: Archivo[] = [];
+  private total = 0;
+  private idos: string[] = [];   // lo que se borra mientras se analiza por detrás
   private turno = 0;
   constructor(private seguro: Seguro, private grupos: Grupo[], private descargas: string, private avisar: (a: Avance) => void) {}
 
@@ -37,9 +40,10 @@ export class Motor {
   private async sinCancelar(f: () => Promise<void>) { try { await f(); } catch (e) { if (!(e instanceof Cancelado)) throw e; } }
 
   /** Recorre la unidad. Al acabar, el resultado está en `analisis`; si se cancela, se queda el de antes */
-  analizar(unidad: string, raiz: string) {
+  analizar(unidad: string, raiz: string, total = 0, fondo = false) {
     return this.sinCancelar(async () => {
       const sigue = this.empezar();
+      this.idos = [];
       const tipos = ceros(), carpetas = new Map<string, number>(), candidatos: Archivo[] = [];
       const topes = Object.fromEntries(TIPOS.map(t => [t, new Tope(POR_TIPO)])) as Record<Tipo, Tope>;
       const bajados = new Tope(POR_TIPO), descargas = this.seguro.norma(this.descargas);
@@ -68,7 +72,7 @@ export class Motor {
           candidatos.push(a);
         }
         propio.set(c.ruta, suma); bytes += suma;
-        if (Date.now() - ultimo > 150) { ultimo = Date.now(); this.avisar({ fase: 'analizar', n, bytes, donde: c.ruta, tipos }); }
+        if (!fondo && Date.now() - ultimo > 150) { ultimo = Date.now(); this.avisar({ fase: 'analizar', n, bytes, donde: c.ruta, tipos }); }
       };
       await new Promise<void>((si, no) => {
         let vivas = 0, roto = false;
@@ -86,9 +90,26 @@ export class Motor {
       sigue();
       const juntos = new Map<string, Archivo>();
       for (const t of [...Object.values(topes), bajados]) for (const a of t.lista()) juntos.set(a.ruta, a);
-      this.carpetas = carpetas; this.candidatos = candidatos;
-      this.analisis = { unidad, raiz, cuando: Date.now(), n, tipos, limpieza, sinLeer, repetidos: null, archivos: [...juntos.values()].sort((a, b) => b.bytes - a.bytes) };
+      const repetidos = this.analisis?.unidad === unidad ? siguenIguales(this.analisis.repetidos, candidatos) : null;
+      this.carpetas = carpetas; this.candidatos = candidatos; this.total = total;
+      this.analisis = { unidad, raiz, cuando: Date.now(), n, tipos, limpieza, sinLeer, repetidos, archivos: [...juntos.values()].sort((a, b) => b.bytes - a.bytes) };
+      this.quitar(this.idos);
     });
+  }
+
+  guardado(): Guardado | null { return this.analisis && { v: 1, total: this.total, analisis: this.analisis, carpetas: [...this.carpetas], candidatos: this.candidatos }; }
+  recordar(g: Guardado) { this.turno++; this.analisis = g.analisis; this.total = g.total; this.carpetas = new Map(g.carpetas); this.candidatos = g.candidatos; }
+
+  /** Lo que ocupan esas carpetas, vengan escritas como vengan */
+  tamanos(rutas: string[]): Record<string, number> {
+    const quiere = new Set(rutas), r: Record<string, number> = {};
+    for (const [c, b] of this.carpetas) { const n = this.seguro.norma(c); if (quiere.has(n)) r[n] = b; }
+    return r;
+  }
+  /** La carpeta de un programa recién desinstalado: si ya no está, fuera del análisis */
+  async ido(ruta: string) {
+    const r = [...this.carpetas.keys()].find(c => this.seguro.norma(c) === ruta);
+    if (r && !await lstat(r).catch(() => null)) this.quitar([r]);
   }
 
   /** Mismo tamaño, luego mismas puntas y por último mismo contenido entero */
@@ -181,11 +202,13 @@ export class Motor {
   quitar(rutas: string[]) {
     const a = this.analisis;
     if (!a) return;
+    if (rutas !== this.idos) this.idos.push(...rutas);
     const fuera = new Set(rutas);
     const ido = (r: string) => { for (let x = r; ; x = dirname(x)) { if (fuera.has(x)) return true; if (x === dirname(x)) return false; } };
     const conocidos = new Map(this.candidatos.concat(a.archivos).map(x => [x.ruta, x]));
     for (const r of fuera) {
       const b = this.carpetas.get(r) ?? conocidos.get(r)?.bytes ?? 0;
+      if (this.carpetas.has(r) && this.seguro.zona(r) === 'programas') a.tipos.apps.bytes = Math.max(0, a.tipos.apps.bytes - b);
       for (let x = dirname(r); this.carpetas.has(x); x = dirname(x)) { this.carpetas.set(x, Math.max(0, this.carpetas.get(x)! - b)); if (x === dirname(x)) break; }
     }
     for (const x of conocidos.values()) if (ido(x.ruta)) { const s = a.tipos[x.tipo]; s.bytes = Math.max(0, s.bytes - x.bytes); s.n--; }
@@ -194,6 +217,14 @@ export class Motor {
     this.candidatos = this.candidatos.filter(x => !ido(x.ruta));
     if (a.repetidos) a.repetidos = a.repetidos.map(g => { const copias = g.copias.filter(c => !ido(c.ruta)); return { copias, bytes: copias.length ? copias[0].bytes * (copias.length - 1) : 0 }; }).filter(g => g.copias.length > 1);
   }
+}
+
+/** Los repetidos ya encontrados valen para el análisis nuevo mientras no hayan cambiado. Si no queda ninguno, toca buscar otra vez */
+function siguenIguales(antes: Copias[] | null, ahora: Archivo[]): Copias[] | null {
+  if (!antes?.length) return null;
+  const m = new Map(ahora.map(a => [a.ruta, a]));
+  const l = antes.map(g => { const copias = g.copias.filter(c => { const a = m.get(c.ruta); return a && a.bytes === c.bytes && mismaFecha(a.fecha, c.fecha); }); return { copias, bytes: copias.length ? copias[0].bytes * (copias.length - 1) : 0 }; }).filter(g => g.copias.length > 1);
+  return l.length ? l : null;
 }
 
 async function puntasDe(a: Archivo) {

@@ -37,7 +37,8 @@ export function demo(movil: boolean): Puente {
   let a: Analisis | null = /vacio/.test(location.hash) ? null : inicial();
   let papelera: EnPapelera[] = movil ? [{ id: '1', nombre: 'captura-larga.mp4', de: casa + '/DCIM', bytes: 740e6, cuando: Date.now() - 3 * DIA }] : [];
   let apps: AppMovil[] = movil ? [['Genshin Impact', 21.4e9, .2e9, 190], ['Instagram', 2.9e9, 1.4e9, 0], ['TikTok', 2.6e9, 1.9e9, 1], ['Spotify', 2.2e9, .9e9, 0], ['CapCut', 1.7e9, .6e9, 74], ['Google Maps', 1.1e9, .3e9, 9], ['Duolingo', .6e9, .1e9, 240]]
-    .map(([nombre, bytes, cache, d]) => ({ nombre: nombre as string, paquete: String(nombre).toLowerCase().replaceAll(' ', '.'), bytes: bytes as number, cache: cache as number, usada: Date.now() - (d as number) * DIA })) : [];
+    .map(([nombre, bytes, cache, d]) => ({ nombre: nombre as string, paquete: String(nombre).toLowerCase().replaceAll(' ', '.'), bytes: bytes as number, cache: cache as number, usada: Date.now() - (d as number) * DIA })) : ([['Cyberpunk 2077', 71 * GB, 'CD PROJEKT RED · Instalado en mar 2025'], ['Adobe Premiere Pro', 9.4 * GB, 'Adobe · Instalado en ene 2024'], ['Steam', 2.1 * GB, 'Valve · Instalado en sept 2023'], ['Visual Studio Code', 412 * MB, 'Microsoft · Instalado en nov 2025'], ['VLC media player', 188 * MB, 'VideoLAN'], ['Microsoft Visual C++ 2022 Redistributable (x64)', 21 * MB, 'Microsoft', 'Otros programas pueden necesitarlo'], ['Impresora de la oficina', 0, 'HP']] as [string, number, string, string?][])
+    .map(([nombre, bytes, detalle, aviso]) => ({ nombre, paquete: nombre, bytes, cache: 0, usada: 0, detalle, aviso }));
   const pausa = (ms: number) => new Promise(si => setTimeout(si, ms));
   const pasos = async (fase: Avance['fase'], n: number, f: (p: number) => Partial<Avance>) => { const t = ++turno; for (let i = 1; i <= n; i++) { await pausa(70); if (t !== turno) return false; avanzar({ fase, n: 0, bytes: 0, donde: '', p: i / n, ...f(i / n) }); } return true; };
   const hecho = (bytes: number, n: number): Hecho => ({ n, bytes, fallos: [] });
@@ -59,7 +60,7 @@ export function demo(movil: boolean): Puente {
 
   const hacer: Record<string, (x: any) => Promise<unknown>> = {
     async estado(): Promise<Estado> {
-      return { plataforma: movil ? 'android' : 'pc', demo: true, version: '0.1', novedad: '', analisis: a, permiso: true, permisoApps: true, apps, papelera,
+      return { plataforma: movil ? 'android' : 'pc', demo: true, version: '0.1', novedad: '', analisis: a, repasando: false, permiso: true, permisoApps: true, apps, papelera,
         unidades: movil ? [{ id: 'interno', nombre: 'Este móvil', total, libre }] : [{ id: 'C:', nombre: 'Windows', total, libre }, { id: 'D:', nombre: 'Datos', total: 931 * GB, libre: 402 * GB }] };
     },
     async analizar({ unidad }) {

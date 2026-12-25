@@ -68,4 +68,19 @@ class MotorTest {
         val apk = """{"name":"a.apk","digest":"sha256:ab","browser_download_url":"u"}"""
         assertEquals("0.1.10", hay("v0.1.10", apk)); assertNull(hay("v0.1.9", apk)); assertNull(hay("v0.1.10", """{"name":"a.apk","digest":null}"""))
     }
+    @Test fun seAcuerdaDeLaUltimaVez() {
+        val f = File(raiz.parentFile, raiz.name + ".gz")
+        try {
+            val a = poner("Movies/v.mp4", 2 * mega); val b = poner("Download/v.mp4", 2 * mega); val z = poner("Download/z.zip", 3 * mega)
+            Motor(raiz, memoria = { f }).apply { analizar(); repetidos(); guardar() }
+            val m = Motor(raiz, memoria = { f })
+            assertNull(m.json()); assertTrue(m.recordar()); assertFalse("ya lo tiene", m.recordar())
+            assertEquals(3, m.json()!!.getInt("n")); assertEquals(5L * mega, m.carpeta(raiz.path + "/Download").getLong("bytes"))
+            assertTrue(fallo(m.borrar(listOf(a.path, b.path))).contains("última copia"))
+            m.analizar(true)
+            assertEquals("los repetidos siguen valiendo", 1, m.json()!!.getJSONArray("repetidos").length())
+            assertEquals(1, m.borrar(listOf(z.path)).getInt("n")); assertEquals(2L * mega, m.carpeta(raiz.path + "/Download").getLong("bytes"))
+            f.writeText("roto"); assertFalse(Motor(raiz, memoria = { f }).recordar()); assertFalse(f.exists())
+        } finally { f.delete() }
+    }
 }

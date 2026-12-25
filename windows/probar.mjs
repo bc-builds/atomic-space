@@ -1,10 +1,17 @@
-// Usa la app instalada desde fuera, por el puerto de depuración. Uso: node windows/probar.mjs entera|boton|cerrar
-import { existsSync } from 'node:fs';
+// Usa la app instalada desde fuera, por el puerto de depuración. Uso: node windows/probar.mjs entera|envejecer|memoria|boton|cerrar
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { gunzipSync, gzipSync } from 'node:zlib';
 const espera = ms => new Promise(r => setTimeout(r, ms));
 async function hasta(que, s, f) {
   for (let i = 0; i < s * 2; i++) { const x = await f().catch(() => null); if (x) { console.log(`ok: ${que} (${i / 2} s)`); return x; } await espera(500); }
   throw Error('No ha pasado: ' + que);
+}
+if (process.argv[2] === 'envejecer') { // con la app cerrada: como si el análisis fuera de hace tres días
+  const f = process.env.LOCALAPPDATA + '\\Atomic Space\\analisis\\C.json.gz', b = readFileSync(f), g = JSON.parse(gunzipSync(b));
+  console.log(`guardado: ${g.analisis.n} archivos, ${g.carpetas.length} carpetas, ${(b.length / 1e6).toFixed(1)} MB`);
+  g.analisis.cuando -= 3 * 86400e3; writeFileSync(f, gzipSync(JSON.stringify(g)));
+  process.exit();
 }
 const pagina = await hasta('la app abre su ventana', 60, async () => (await (await fetch('http://127.0.0.1:9222/json')).json()).find(p => p.type === 'page' && p.url.includes('index.html')));
 const ws = new WebSocket(pagina.webSocketDebuggerUrl);
@@ -48,7 +55,33 @@ if (process.argv[2] === 'entera') {
   debe(p.bytes >= 5e6, 'la papelera la tiene');
   const v = await pedir('vaciar'); console.log('vaciar:', JSON.stringify(v));
   debe(v.bytes >= 5e6 && !v.fallos.length, 'vacía la papelera');
-  await js('location.reload()'); await espera(3000);
+  // un programa de mentira, con su carpeta y su desinstalador (probar.ps1)
+  const sitio = process.env.LOCALAPPDATA + '\\Programs\\Atomic Prueba';
+  await hasta('pestaña de programas', 10, () => clic('Programas'));
+  await hasta('salen los programas', 60, () => ve('Atomic Prueba'));
+  let apps = (await pedir('estado')).apps;
+  console.log(`${apps.length} programas:`, apps.slice(0, 12).map(x => `${x.nombre} ${(x.bytes / 1e6).toFixed(0)} MB`).join('; '));
+  debe(!apps.some(x => x.nombre.startsWith('Atomic Space')), 'no se ofrece a sí misma');
+  const mio = apps.find(x => x.nombre === 'Atomic Prueba');
+  debe(mio.bytes >= 3e6 && mio.bytes < 4e6, 'cuenta lo que ocupa su carpeta de verdad');
+  const antes = (await pedir('estado')).analisis.tipos.apps.bytes;
+  await js(`[...document.querySelectorAll('.lista li')].find(l => l.textContent.includes('Atomic Prueba')).querySelector('button').click()`);
+  await hasta('pregunta antes', 5, () => js(`(() => { const d = document.querySelector('dialog[open]'); if (!d?.textContent.includes('Atomic Prueba')) return false; d.querySelector('[value=si]').click(); return true; })()`));
+  await hasta('avisa de que lo ha abierto', 60, () => ve('Desinstalador de Atomic Prueba abierto'));
+  await hasta('se va solo de la lista', 60, async () => !(await pedir('estado')).apps.some(x => x.nombre === 'Atomic Prueba'));
+  debe(!existsSync(sitio), 'su desinstalador lo ha quitado');
+  debe(antes - (await pedir('estado')).analisis.tipos.apps.bytes >= 3e6, 'y se descuenta del análisis');
+}
+if (process.argv[2] === 'memoria') {
+  const t = Date.now(), e = await pedir('estado');
+  console.log(`primer estado en ${(Date.now() - t) / 1000} s`);
+  debe(e.analisis?.n > 1e5 && e.repasando, 'al abrir ya está lo de la última vez, y lo repasa por detrás');
+  debe(e.analisis.repetidos?.length > 0 && !e.analisis.archivos.some(x => x.nombre === 'atomic-b.zip'), 'con los repetidos y sin lo que se borró');
+  await hasta('lo dice', 10, () => ve('Esto es de hace 3 días'));
+  const c = await pedir('carpeta', { ruta: 'C:\\' });
+  debe(c.hijos.length > 3, 'se puede usar mientras tanto');
+  await hasta('se puede parar', 5, () => clic('Parar el repaso'));
+  await hasta('se queda con lo de antes', 60, async () => { const x = await pedir('estado'); return !x.repasando && x.analisis?.cuando === e.analisis.cuando; });
 }
 if (process.argv[2] === 'boton' || process.argv[2] === 'cerrar') {
   await hasta('baja sola la versión nueva', 90, () => ve('99.0.1 está lista'));

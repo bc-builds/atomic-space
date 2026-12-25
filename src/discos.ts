@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import type { Unidad } from './tipos';
 
 export const SISTEMA = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
-export const powershell = (orden: string) => new Promise<string>((si, no) =>
-  execFile(join(SISTEMA, 'WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', orden], { windowsHide: true, timeout: 120_000 }, (e, t) => e ? no(e) : si(t)));
+export const powershell = (orden: string, env: Record<string, string> = {}, timeout = 120_000) => new Promise<string>((si, no) =>
+  execFile(join(SISTEMA, 'WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', orden], { windowsHide: true, timeout, maxBuffer: 32e6, env: { ...process.env, ...env } }, (e, t) => e ? no(e) : si(t)));
 
 let letras: { id: string; nombre: string }[] | null = null;
 /** Discos de este PC y los que haya enchufados. Los de red no: allí no hay papelera */

@@ -44,6 +44,11 @@ Si algo falla, el porqué está en `%LOCALAPPDATA%\Atomic Space\registro.txt`.
 
 Pide «acceso a todos los archivos» para analizar y, si quieres ver las apps, «acceso al uso».
 
+**Se acuerda del último análisis:** al abrir enseña el de la última vez y, si tiene más de una hora, lo rehace por detrás.
+Se guarda solo en tu equipo, en `%LOCALAPPDATA%\Atomic Space\analisis`.
+
+**Programas (Windows):** los que se pueden quitar, por tamaño. Cada uno se quita con su propio desinstalador.
+
 ## Cómo está hecha
 
 El instalador es `windows/instalador.iss` (Inno Setup) y sus pantallas salen de `windows/arte/generar.js`. `windows/probar.ps1`
